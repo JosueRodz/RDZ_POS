@@ -50,7 +50,7 @@ Invoices reuse `counters/invoiceSequences` → `INV{YYYYMMDD}-{####}`, full UI s
       cargo tests
 - [x] **M3 — Auth & scoping**: Firebase init, terminal sign-in, `users/{uid}.companyId`
       resolution, posStaff roster sync + PIN verification command
-- [ ] **M4 — Register flow (local)**: catalog grid → cart (modifiers/notes) → payment
+- [x] **M4 — Register flow (local)**: catalog grid → cart (modifiers/notes) → payment
       (cash/card/ATH record-only) → tip → IVU breakdown → commit + outbox enqueue →
       pending-sync badge
 - [ ] **M5 — Sync engine**: outbox worker → Firestore emulator, backoff retries,
@@ -80,3 +80,4 @@ multi-register UI, Android, restaurant-bot, kitchen display.
 | 2026-10-30 | Repo created | github.com/JosueRodz/RDZ_POS (private), `main` tracking `origin/main` |
 | 2026-10-30 | M2 done | rusqlite (bundled) + `user_version` migrations; 11 tables incl. outbox with UNIQUE idempotency key; 25 Tauri commands (kv, sales, reversals, tabs, closeouts, catalog, staff+PIN sha256-salted, invoice_links exactly-once, outbox pending/mark_synced/mark_failed/summary with exp backoff 30s→15min cap, failed after 10 attempts); Firestore-shaped decimal-dollar payloads with full stamps; tabs/catalog coalesce pending outbox entries (last-write-wins), sales/reversals/closeouts dedupe on client UUID; paid tabs frozen; **31/31 cargo tests green**, no warnings |
 | 2026-10-30 | M3 done | Firebase Auth terminal sign-in + `users/{uid}.companyId` resolution + CompanyInfo.taxes → session; Firestore emulator wiring (`VITE_USE_FIRESTORE_EMULATOR`); posStaff roster sync (offline-safe, PINs never synced — local per terminal, `UNSET_PIN` marker + `pinSet` flag); SessionGate boot (kv restore, staffId never persisted — PIN every launch, silent Firebase re-auth); LoginScreen + StaffGate PIN pad (verify/setup/confirm); dev-mode offline session seeds demo staff (Ana 1234 / Beto 2345); typed invoke wrappers (`lib/tauri.ts`); **33/33 cargo + 15/15 vitest green**, `vite build` green |
+| 2026-10-30 | M4 done | Register flow end-to-end locally: catalog grid (category chips, ES/EN names, touch targets) → ItemDialog (qty, modifiers, note) → cart (qty ±, note edit) → tip quick % (0/10/15/20) → IVU breakdown from session taxes → PaymentDialog (cash tendered/change + quick-cash, card & ATH Móvil record-only notice) → `commitSale` (UUID = idempotency key = Firestore doc id, full stamps, single Rust transaction sale+items+outbox) → pending-sync badge via `outbox_summary`; dev-mode demo catalog seed (8 items); **21/21 vitest green** (commitSale stamps/totals/guards, sync badge offline flip), `vite build` green |

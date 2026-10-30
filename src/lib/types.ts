@@ -94,6 +94,7 @@ export interface CatalogModifier {
   name: string;
   nameEs?: string;
   priceCents: number;
+  sort?: number;
 }
 
 export interface CatalogItem {

@@ -8,6 +8,7 @@ interface CartState {
     item: CatalogItem,
     modifiers?: CartLineModifier[],
     note?: string,
+    quantity?: number,
   ) => void;
   updateQuantity: (lineId: string, quantity: number) => void;
   removeLine: (lineId: string) => void;
@@ -23,7 +24,7 @@ function newLineId(): string {
 export const useCart = create<CartState>((set) => ({
   lines: [],
   tipCents: 0,
-  addFromCatalog: (item, modifiers = [], note) =>
+  addFromCatalog: (item, modifiers = [], note, quantity = 1) =>
     set((state) => ({
       lines: [
         ...state.lines,
@@ -32,7 +33,7 @@ export const useCart = create<CartState>((set) => ({
           catalogItemId: item.id,
           name: item.name,
           unitPriceCents: item.priceCents,
-          quantity: 1,
+          quantity,
           taxable: item.taxable,
           modifiers,
           note,
