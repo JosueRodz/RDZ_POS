@@ -1,0 +1,217 @@
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CartLineModifier {
+    pub id: String,
+    pub name: String,
+    pub price_cents: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CartLine {
+    pub id: String,
+    pub catalog_item_id: String,
+    pub name: String,
+    pub unit_price_cents: i64,
+    pub quantity: i64,
+    pub taxable: bool,
+    #[serde(default)]
+    pub modifiers: Vec<CartLineModifier>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+impl CartLine {
+    pub fn total_cents(&self) -> i64 {
+        let modifiers: i64 = self.modifiers.iter().map(|m| m.price_cents).sum();
+        (self.unit_price_cents + modifiers) * self.quantity
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaxLine {
+    pub name: String,
+    pub percentage: f64,
+    pub amount_cents: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaleRecord {
+    pub id: String,
+    pub company_id: String,
+    pub user_id: String,
+    pub staff_id: String,
+    pub terminal_id: String,
+    pub location_id: String,
+    pub items: Vec<CartLine>,
+    pub subtotal_cents: i64,
+    pub taxes: Vec<TaxLine>,
+    pub tip_cents: i64,
+    pub total_cents: i64,
+    pub payment_type: String,
+    #[serde(default)]
+    pub tab_id: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReversalRecord {
+    pub id: String,
+    #[serde(default)]
+    pub sale_id: Option<String>,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+    pub amount_cents: i64,
+    pub company_id: String,
+    pub user_id: String,
+    pub staff_id: String,
+    pub terminal_id: String,
+    pub location_id: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabRecord {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub customer_name: Option<String>,
+    pub status: String,
+    #[serde(default)]
+    pub lines: Vec<CartLine>,
+    #[serde(default)]
+    pub sale_id: Option<String>,
+    pub company_id: String,
+    pub user_id: String,
+    pub staff_id: String,
+    pub terminal_id: String,
+    pub location_id: String,
+    pub opened_at: String,
+    #[serde(default)]
+    pub closed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseoutRecord {
+    pub id: String,
+    pub business_date: String,
+    pub cash_count_cents: i64,
+    pub totals_by_payment: HashMap<String, i64>,
+    pub sales_count: i64,
+    pub reversals_count: i64,
+    pub company_id: String,
+    pub user_id: String,
+    pub staff_id: String,
+    pub terminal_id: String,
+    pub location_id: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogModifier {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub name_es: Option<String>,
+    pub price_cents: i64,
+    #[serde(default)]
+    pub sort: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogItem {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub name_es: Option<String>,
+    pub price_cents: i64,
+    pub taxable: bool,
+    #[serde(default)]
+    pub category_id: Option<String>,
+    #[serde(default)]
+    pub station: Option<String>,
+    pub status: String,
+    #[serde(default)]
+    pub modifiers: Vec<CatalogModifier>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffRecord {
+    pub id: String,
+    pub name: String,
+    pub role: String,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffUpsert {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub pin: Option<String>,
+    #[serde(default = "default_role")]
+    pub role: String,
+    #[serde(default = "default_true")]
+    pub active: bool,
+}
+
+fn default_role() -> String {
+    "cashier".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvoiceLink {
+    pub sale_id: String,
+    pub invoice_id: String,
+    pub company_id: String,
+    pub user_id: String,
+    pub terminal_id: String,
+    pub location_id: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboxEntry {
+    pub id: i64,
+    pub entity_type: String,
+    pub entity_id: String,
+    pub idempotency_key: String,
+    pub payload: String,
+    pub status: String,
+    pub attempts: i64,
+    #[serde(default)]
+    pub next_retry_at: Option<i64>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboxSummary {
+    pub pending: i64,
+    pub failed: i64,
+    pub synced: i64,
+}

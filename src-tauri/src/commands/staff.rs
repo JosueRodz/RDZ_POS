@@ -1,0 +1,221 @@
+use rusqlite::{params, Connection, OptionalExtension};
+use sha2::{Digest, Sha256};
+use tauri::State;
+
+use crate::db::{now_ms, DbState};
+use crate::models::{StaffRecord, StaffUpsert};
+
+/// PIN hashing: salted SHA-256, stored as "salt$hash". Threat model is a
+/// locally-stored low-entropy PIN on a locked-down register; the roster is
+/// synced from posStaff, so hashes never leave the company scope.
+pub fn hash_pin(pin: &str, salt: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(salt.as_bytes());
+    hasher.update(pin.as_bytes());
+    format!("{salt}${}", hex::encode(hasher.finalize()))
+}
+
+pub fn verify_pin_hash(pin: &str, stored: &str) -> bool {
+    let Some((salt, hash)) = stored.split_once('$') else {
+        return false;
+    };
+    let candidate = hash_pin(pin, salt);
+    let Some(candidate_hash) = candidate.split_once('$').map(|(_, h)| h) else {
+        return false;
+    };
+    // constant-time-ish comparison over fixed-length hex digests
+    candidate_hash.len() == hash.len()
+        && candidate_hash
+            .bytes()
+            .zip(hash.bytes())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0
+}
+
+pub fn upsert_staff_conn(conn: &Connection, input: &StaffUpsert) -> Result<StaffRecord, String> {
+    let id = match &input.id {
+        Some(id) if !id.is_empty() => id.clone(),
+        _ => uuid::Uuid::new_v4().to_string(),
+    };
+
+    let existing_hash: Option<String> = conn
+        .query_row("SELECT pin_hash FROM staff WHERE id = ?1", params![id], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?;
+
+    let pin_hash = match (&input.pin, &existing_hash) {
+        (Some(pin), _) if pin.len() >= 4 => {
+            let salt = uuid::Uuid::new_v4().to_string();
+            hash_pin(pin, &salt)
+        }
+        (Some(_), _) => return Err("PIN must be at least 4 digits".into()),
+        (None, Some(existing)) => existing.clone(),
+        (None, None) => return Err("a PIN is required when creating staff".into()),
+    };
+
+    conn.execute(
+        "INSERT INTO staff (id, name, pin_hash, role, active, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           pin_hash = excluded.pin_hash,
+           role = excluded.role,
+           active = excluded.active,
+           updated_at = excluded.updated_at",
+        params![id, input.name, pin_hash, input.role, input.active as i64, now_ms()],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(StaffRecord {
+        id,
+        name: input.name.clone(),
+        role: input.role.clone(),
+        active: input.active,
+    })
+}
+
+pub fn list_staff_conn(conn: &Connection) -> Result<Vec<StaffRecord>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id, name, role, active FROM staff ORDER BY name")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(StaffRecord {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                role: row.get(2)?,
+                active: row.get::<_, i64>(3)? != 0,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?)
+}
+
+pub fn verify_pin_conn(conn: &Connection, staff_id: &str, pin: &str) -> Result<bool, String> {
+    let row: Option<(String, bool)> = conn
+        .query_row(
+            "SELECT pin_hash, active FROM staff WHERE id = ?1",
+            params![staff_id],
+            |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let Some((stored, active)) = row else {
+        return Ok(false);
+    };
+    Ok(active && verify_pin_hash(pin, &stored))
+}
+
+#[tauri::command]
+pub fn upsert_staff(state: State<'_, DbState>, staff: StaffUpsert) -> Result<StaffRecord, String> {
+    let conn = super::lock_conn(&state)?;
+    upsert_staff_conn(&conn, &staff)
+}
+
+#[tauri::command]
+pub fn list_staff(state: State<'_, DbState>) -> Result<Vec<StaffRecord>, String> {
+    let conn = super::lock_conn(&state)?;
+    list_staff_conn(&conn)
+}
+
+#[tauri::command]
+pub fn verify_pin(state: State<'_, DbState>, staff_id: String, pin: String) -> Result<bool, String> {
+    let conn = super::lock_conn(&state)?;
+    verify_pin_conn(&conn, &staff_id, &pin)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::test_conn;
+
+    fn upsert(conn: &Connection, name: &str, pin: Option<&str>) -> StaffRecord {
+        upsert_staff_conn(
+            conn,
+            &StaffUpsert {
+                id: None,
+                name: name.into(),
+                pin: pin.map(|p| p.to_string()),
+                role: "cashier".into(),
+                active: true,
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn pin_verify_roundtrip() {
+        let conn = test_conn();
+        let staff = upsert(&conn, "Ana", Some("1234"));
+        assert!(verify_pin_conn(&conn, &staff.id, "1234").unwrap());
+        assert!(!verify_pin_conn(&conn, &staff.id, "9999").unwrap());
+        assert!(!verify_pin_conn(&conn, "ghost", "1234").unwrap());
+    }
+
+    #[test]
+    fn pin_update_keeps_identity() {
+        let conn = test_conn();
+        let staff = upsert(&conn, "Ana", Some("1234"));
+        upsert_staff_conn(
+            &conn,
+            &StaffUpsert {
+                id: Some(staff.id.clone()),
+                name: "Ana".into(),
+                pin: Some("4321".into()),
+                role: "manager".into(),
+                active: true,
+            },
+        )
+        .unwrap();
+        assert!(!verify_pin_conn(&conn, &staff.id, "1234").unwrap());
+        assert!(verify_pin_conn(&conn, &staff.id, "4321").unwrap());
+    }
+
+    #[test]
+    fn pin_rules_enforced() {
+        let conn = test_conn();
+        let short = upsert_staff_conn(
+            &conn,
+            &StaffUpsert {
+                id: None,
+                name: "Bob".into(),
+                pin: Some("12".into()),
+                role: "cashier".into(),
+                active: true,
+            },
+        );
+        assert!(short.is_err());
+        let missing = upsert_staff_conn(
+            &conn,
+            &StaffUpsert {
+                id: None,
+                name: "Bob".into(),
+                pin: None,
+                role: "cashier".into(),
+                active: true,
+            },
+        );
+        assert!(missing.is_err());
+    }
+
+    #[test]
+    fn inactive_staff_cannot_verify() {
+        let conn = test_conn();
+        let staff = upsert(&conn, "Ana", Some("1234"));
+        conn.execute(
+            "UPDATE staff SET active = 0 WHERE id = ?1",
+            params![staff.id],
+        )
+        .unwrap();
+        assert!(!verify_pin_conn(&conn, &staff.id, "1234").unwrap());
+    }
+
+    #[test]
+    fn list_never_exposes_hashes() {
+        let conn = test_conn();
+        upsert(&conn, "Ana", Some("1234"));
+        let json = serde_json::to_string(&list_staff_conn(&conn).unwrap()).unwrap();
+        assert!(!json.contains('$'));
+        assert!(!json.contains("pin"));
+    }
+}

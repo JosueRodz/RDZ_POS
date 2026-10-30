@@ -45,7 +45,7 @@ Invoices reuse `counters/invoiceSequences` → `INV{YYYYMMDD}-{####}`, full UI s
 
 - [x] **M1 — Project bootstrap**: `create-tauri-app` (React-TS), Tailwind + shadcn/ui,
       router, i18n (es/en) skeleton, git init, app boots via `npm run tauri dev`
-- [ ] **M2 — Rust data layer**: SQLite schema + migrations (sales, sale_items, tabs,
+- [x] **M2 — Rust data layer**: SQLite schema + migrations (sales, sale_items, tabs,
       catalog, reversals, closeouts, staff, invoice_links, outbox, kv), Tauri commands,
       cargo tests
 - [ ] **M3 — Auth & scoping**: Firebase init, terminal sign-in, `users/{uid}.companyId`
@@ -77,3 +77,5 @@ multi-register UI, Android, restaurant-bot, kitchen display.
 |---|---|---|
 | 2026-10-30 | Planning | Decisions locked; schema verified against Easy2Bill workspace (`firestoreService.ts:142`, `types.ts:161`, `firestore.rules`) |
 | 2026-10-30 | M1 done | Tauri v2 + React 19 + TS scaffold; Tailwind v4 + shadcn (radix/nova); HashRouter shell (register + 6 stubs); i18n es/en toggle; Zustand stores (session/cart/sync); money lib with IVU calc + 8 Vitest tests green; `vite build` + `cargo check` green; crate `rdz-pos` / `com.rdz.pos`; `.env.example` for Firebase config |
+| 2026-10-30 | Repo created | github.com/JosueRodz/RDZ_POS (private), `main` tracking `origin/main` |
+| 2026-10-30 | M2 done | rusqlite (bundled) + `user_version` migrations; 11 tables incl. outbox with UNIQUE idempotency key; 25 Tauri commands (kv, sales, reversals, tabs, closeouts, catalog, staff+PIN sha256-salted, invoice_links exactly-once, outbox pending/mark_synced/mark_failed/summary with exp backoff 30s→15min cap, failed after 10 attempts); Firestore-shaped decimal-dollar payloads with full stamps; tabs/catalog coalesce pending outbox entries (last-write-wins), sales/reversals/closeouts dedupe on client UUID; paid tabs frozen; **31/31 cargo tests green**, no warnings |
