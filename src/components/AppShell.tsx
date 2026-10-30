@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import {
   BarChart3,
@@ -14,6 +15,7 @@ import { Separator } from "@/components/ui/separator";
 import { Toaster } from "@/components/ui/sonner";
 import { useI18n, type DictKey } from "@/lib/i18n";
 import { endTerminalSession } from "@/lib/session/bootstrap";
+import { startSyncWorker, stopSyncWorker } from "@/lib/sync/worker";
 import { useSync } from "@/store/sync";
 import { useSession } from "@/store/session";
 import { cn } from "@/lib/utils";
@@ -60,6 +62,15 @@ function LocaleToggle() {
 export function AppShell() {
   const t = useI18n((s) => s.t);
   const session = useSession((s) => s.session);
+  const devMode = session?.devMode ?? true;
+  const companyId = session?.companyId ?? null;
+
+  useEffect(() => {
+    if (!companyId || devMode) return;
+    startSyncWorker(companyId);
+    return () => stopSyncWorker();
+  }, [companyId, devMode]);
+
   return (
     <div className="flex h-screen bg-background text-foreground">
       <nav className="flex w-56 shrink-0 flex-col border-r bg-muted/40 p-3">

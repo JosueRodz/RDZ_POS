@@ -5,6 +5,7 @@ import {
   fetchUserProfile,
 } from "@/lib/firebase/profile";
 import { DEFAULT_IVU_RATES, type TaxRate } from "@/lib/money";
+import { stopSyncWorker } from "@/lib/sync/worker";
 import { pos } from "@/lib/tauri";
 import type { StaffRole } from "@/lib/types";
 import { useSession, type Session } from "@/store/session";
@@ -177,6 +178,7 @@ export async function restoreSession(): Promise<Session | null> {
 }
 
 export async function endTerminalSession(): Promise<void> {
+  stopSyncWorker();
   try {
     await signOutTerminal();
   } catch {

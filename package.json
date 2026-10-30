@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "emulator": "firebase emulators:start --only firestore --project demo-rdzpos",
+    "test:emulator": "node scripts/emulator-roundtrip.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

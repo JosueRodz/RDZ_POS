@@ -1,6 +1,7 @@
 import { saleTotals, type TaxRate } from "@/lib/money";
 import { pos } from "@/lib/tauri";
 import type { CartLine, PaymentType, SaleRecord } from "@/lib/types";
+import { nudgeSync } from "@/lib/sync/worker";
 import type { Session } from "@/store/session";
 import { useSync } from "@/store/sync";
 
@@ -53,5 +54,6 @@ export async function commitSale(input: CommitSaleInput): Promise<SaleRecord> {
 
   const saved = await pos.createSale(sale);
   await refreshSyncStatus();
+  nudgeSync();
   return saved;
 }
