@@ -1,0 +1,99 @@
+import {
+  collection,
+  connectFirestoreEmulator,
+  doc,
+  getDoc,
+  getDocs,
+  getFirestore,
+  type Firestore,
+} from "firebase/firestore";
+import { getFirebaseApp } from "./config";
+import { COMPANIES_COLLECTION, POS_COLLECTIONS } from "./paths";
+
+let db: Firestore | null = null;
+
+export function getDb(): Firestore | null {
+  const app = getFirebaseApp();
+  if (!app) return null;
+  if (!db) {
+    db = getFirestore(app);
+    if (import.meta.env.VITE_USE_FIRESTORE_EMULATOR === "true") {
+      const hostPort =
+        (import.meta.env.VITE_FIRESTORE_EMULATOR_HOST as string | undefined) ??
+        "127.0.0.1:8080";
+      const [host, portStr] = hostPort.split(":");
+      connectFirestoreEmulator(db, host, portStr ? parseInt(portStr, 10) : 8080);
+    }
+  }
+  return db;
+}
+
+export interface UserProfile {
+  companyId: string | null;
+  role: string | null;
+  isSuperAdmin: boolean;
+}
+
+/** users/{uid} carries companyId + role (see Easy2Bill firestore.rules). */
+export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
+  const firestore = getDb();
+  if (!firestore) return null;
+  const snap = await getDoc(doc(firestore, "users", uid));
+  if (!snap.exists()) return null;
+  const data = snap.data();
+  return {
+    companyId: (data.companyId as string) ?? null,
+    role: (data.role as string) ?? null,
+    isSuperAdmin: data.isSuperAdmin === true,
+  };
+}
+
+export interface CompanyTax {
+  name: string;
+  percentage: number;
+}
+
+export interface CompanyProfile {
+  name: string;
+  taxes: CompanyTax[];
+}
+
+/** companies/{companyId} holds CompanyInfo (name, taxes[], ...). */
+export async function fetchCompanyProfile(companyId: string): Promise<CompanyProfile | null> {
+  const firestore = getDb();
+  if (!firestore) return null;
+  const snap = await getDoc(doc(firestore, COMPANIES_COLLECTION, companyId));
+  if (!snap.exists()) return null;
+  const data = snap.data();
+  const taxes = Array.isArray(data.taxes)
+    ? (data.taxes as CompanyTax[]).filter(
+        (t) => typeof t?.name === "string" && typeof t?.percentage === "number",
+      )
+    : [];
+  return { name: (data.name as string) ?? "", taxes };
+}
+
+export interface RosterStaff {
+  id: string;
+  name: string;
+  role: string;
+  active: boolean;
+}
+
+/** companies/{companyId}/posStaff — roster only; PINs stay local per terminal. */
+export async function fetchStaffRoster(companyId: string): Promise<RosterStaff[]> {
+  const firestore = getDb();
+  if (!firestore) return [];
+  const snap = await getDocs(
+    collection(firestore, COMPANIES_COLLECTION, companyId, POS_COLLECTIONS.staff),
+  );
+  return snap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      name: (data.name as string) ?? "Unknown",
+      role: data.role === "manager" ? "manager" : "cashier",
+      active: data.active !== false,
+    };
+  });
+}

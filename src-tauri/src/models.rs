@@ -155,6 +155,7 @@ pub struct StaffRecord {
     pub name: String,
     pub role: String,
     pub active: bool,
+    pub pin_set: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

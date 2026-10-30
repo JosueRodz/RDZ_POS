@@ -8,12 +8,15 @@ import { Separator } from "@/components/ui/separator";
 import { useI18n } from "@/lib/i18n";
 import { DEFAULT_IVU_RATES, formatMoney, saleTotals } from "@/lib/money";
 import { useCart } from "@/store/cart";
+import { useSession } from "@/store/session";
 
 export function RegisterScreen() {
   const t = useI18n((s) => s.t);
   const locale = useI18n((s) => s.locale);
+  const session = useSession((s) => s.session);
+  const rates = session?.taxes?.length ? session.taxes : DEFAULT_IVU_RATES;
   const { lines, tipCents, updateQuantity, removeLine } = useCart();
-  const totals = saleTotals(lines, DEFAULT_IVU_RATES, tipCents);
+  const totals = saleTotals(lines, rates, tipCents);
   const money = (cents: number) => formatMoney(cents, locale);
 
   return (

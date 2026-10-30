@@ -116,6 +116,15 @@ export interface StaffRecord {
   pinHash: string;
   role: StaffRole;
   active: boolean;
+  pinSet: boolean;
+}
+
+export interface StaffUpsert {
+  id?: string | null;
+  name: string;
+  pin?: string | null;
+  role: StaffRole;
+  active: boolean;
 }
 
 export type OutboxStatus = "pending" | "synced" | "failed";

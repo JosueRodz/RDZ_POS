@@ -1,0 +1,135 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { kv, staffTable } = vi.hoisted(() => ({
+  kv: new Map<string, string>(),
+  staffTable: new Map<
+    string,
+    { id: string; name: string; role: string; active: boolean; pinSet: boolean }
+  >(),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async (cmd: string, args: Record<string, unknown> = {}) => {
+    switch (cmd) {
+      case "kv_get":
+        return kv.get(args.key as string) ?? null;
+      case "kv_set":
+        kv.set(args.key as string, args.value as string);
+        return null;
+      case "kv_delete":
+        kv.delete(args.key as string);
+        return null;
+      case "list_staff":
+        return [...staffTable.values()];
+      case "upsert_staff": {
+        const s = args.staff as {
+          id?: string | null;
+          name: string;
+          pin?: string | null;
+          role: string;
+          active: boolean;
+        };
+        const id = s.id ?? crypto.randomUUID();
+        const existing = staffTable.get(id);
+        const rec = {
+          id,
+          name: s.name,
+          role: s.role,
+          active: s.active,
+          pinSet: s.pin ? true : (existing?.pinSet ?? false),
+        };
+        staffTable.set(id, rec);
+        return rec;
+      }
+      default:
+        throw new Error(`unexpected command ${cmd}`);
+    }
+  }),
+}));
+
+import {
+  ensureTerminalIds,
+  endTerminalSession,
+  restoreSession,
+  startDevSession,
+  syncRoster,
+} from "./bootstrap";
+import { useSession } from "@/store/session";
+
+beforeEach(() => {
+  kv.clear();
+  staffTable.clear();
+  useSession.getState().clearSession();
+});
+
+describe("ensureTerminalIds", () => {
+  it("generates stable prefixed ids once and reuses them", async () => {
+    const first = await ensureTerminalIds();
+    expect(first.terminalId).toMatch(/^term-/);
+    expect(first.locationId).toMatch(/^loc-/);
+    const second = await ensureTerminalIds();
+    expect(second).toEqual(first);
+  });
+});
+
+describe("startDevSession", () => {
+  it("stamps the session, persists kv, and seeds a demo roster", async () => {
+    const session = await startDevSession();
+    expect(session.companyId).toBe("dev-company");
+    expect(session.userId).toBe("dev-user");
+    expect(session.devMode).toBe(true);
+    expect(session.staffId).toBeNull();
+    expect(session.taxes.length).toBeGreaterThan(0);
+    expect(useSession.getState().session?.companyId).toBe("dev-company");
+
+    expect(kv.get("companyId")).toBe("dev-company");
+    expect(kv.get("devMode")).toBe("1");
+
+    const staff = [...staffTable.values()];
+    expect(staff).toHaveLength(2);
+    expect(staff.some((s) => s.role === "manager" && s.pinSet)).toBe(true);
+  });
+
+  it("does not re-seed staff on a second start", async () => {
+    await startDevSession();
+    await startDevSession();
+    expect(staffTable.size).toBe(2);
+  });
+});
+
+describe("restoreSession", () => {
+  it("returns null on a fresh terminal", async () => {
+    expect(await restoreSession()).toBeNull();
+  });
+
+  it("restamps scope from kv but never restores staffId", async () => {
+    await startDevSession();
+    useSession.getState().setStaff("dev-manager", "Ana (Manager)");
+    useSession.getState().clearSession();
+
+    const restored = await restoreSession();
+    expect(restored).not.toBeNull();
+    expect(restored!.devMode).toBe(true);
+    expect(restored!.terminalId).toMatch(/^term-/);
+    expect(restored!.staffId).toBeNull();
+    expect(restored!.taxes.length).toBeGreaterThan(0);
+  });
+});
+
+describe("syncRoster", () => {
+  it("is offline-safe without Firebase config", async () => {
+    expect(await syncRoster("comp-1")).toBe(0);
+  });
+});
+
+describe("endTerminalSession", () => {
+  it("clears kv scope but keeps terminal identity", async () => {
+    await startDevSession();
+    const terminalId = kv.get("terminalId");
+    await endTerminalSession();
+    expect(useSession.getState().session).toBeNull();
+    expect(kv.get("companyId")).toBeUndefined();
+    expect(kv.get("terminalId")).toBe(terminalId);
+    expect(await restoreSession()).toBeNull();
+  });
+});

@@ -48,7 +48,7 @@ Invoices reuse `counters/invoiceSequences` → `INV{YYYYMMDD}-{####}`, full UI s
 - [x] **M2 — Rust data layer**: SQLite schema + migrations (sales, sale_items, tabs,
       catalog, reversals, closeouts, staff, invoice_links, outbox, kv), Tauri commands,
       cargo tests
-- [ ] **M3 — Auth & scoping**: Firebase init, terminal sign-in, `users/{uid}.companyId`
+- [x] **M3 — Auth & scoping**: Firebase init, terminal sign-in, `users/{uid}.companyId`
       resolution, posStaff roster sync + PIN verification command
 - [ ] **M4 — Register flow (local)**: catalog grid → cart (modifiers/notes) → payment
       (cash/card/ATH record-only) → tip → IVU breakdown → commit + outbox enqueue →
@@ -79,3 +79,4 @@ multi-register UI, Android, restaurant-bot, kitchen display.
 | 2026-10-30 | M1 done | Tauri v2 + React 19 + TS scaffold; Tailwind v4 + shadcn (radix/nova); HashRouter shell (register + 6 stubs); i18n es/en toggle; Zustand stores (session/cart/sync); money lib with IVU calc + 8 Vitest tests green; `vite build` + `cargo check` green; crate `rdz-pos` / `com.rdz.pos`; `.env.example` for Firebase config |
 | 2026-10-30 | Repo created | github.com/JosueRodz/RDZ_POS (private), `main` tracking `origin/main` |
 | 2026-10-30 | M2 done | rusqlite (bundled) + `user_version` migrations; 11 tables incl. outbox with UNIQUE idempotency key; 25 Tauri commands (kv, sales, reversals, tabs, closeouts, catalog, staff+PIN sha256-salted, invoice_links exactly-once, outbox pending/mark_synced/mark_failed/summary with exp backoff 30s→15min cap, failed after 10 attempts); Firestore-shaped decimal-dollar payloads with full stamps; tabs/catalog coalesce pending outbox entries (last-write-wins), sales/reversals/closeouts dedupe on client UUID; paid tabs frozen; **31/31 cargo tests green**, no warnings |
+| 2026-10-30 | M3 done | Firebase Auth terminal sign-in + `users/{uid}.companyId` resolution + CompanyInfo.taxes → session; Firestore emulator wiring (`VITE_USE_FIRESTORE_EMULATOR`); posStaff roster sync (offline-safe, PINs never synced — local per terminal, `UNSET_PIN` marker + `pinSet` flag); SessionGate boot (kv restore, staffId never persisted — PIN every launch, silent Firebase re-auth); LoginScreen + StaffGate PIN pad (verify/setup/confirm); dev-mode offline session seeds demo staff (Ana 1234 / Beto 2345); typed invoke wrappers (`lib/tauri.ts`); **33/33 cargo + 15/15 vitest green**, `vite build` green |

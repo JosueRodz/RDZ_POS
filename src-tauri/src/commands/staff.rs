@@ -5,6 +5,10 @@ use tauri::State;
 use crate::db::{now_ms, DbState};
 use crate::models::{StaffRecord, StaffUpsert};
 
+/// Marker for staff synced from the posStaff roster without a local PIN yet.
+/// verify_pin_hash() can never match it (empty hash segment).
+pub const UNSET_PIN: &str = "unset$";
+
 /// PIN hashing: salted SHA-256, stored as "salt$hash". Threat model is a
 /// locally-stored low-entropy PIN on a locked-down register; the roster is
 /// synced from posStaff, so hashes never leave the company scope.
@@ -50,7 +54,8 @@ pub fn upsert_staff_conn(conn: &Connection, input: &StaffUpsert) -> Result<Staff
         }
         (Some(_), _) => return Err("PIN must be at least 4 digits".into()),
         (None, Some(existing)) => existing.clone(),
-        (None, None) => return Err("a PIN is required when creating staff".into()),
+        // roster sync creates staff before any local PIN exists
+        (None, None) => UNSET_PIN.to_string(),
     };
 
     conn.execute(
@@ -71,12 +76,13 @@ pub fn upsert_staff_conn(conn: &Connection, input: &StaffUpsert) -> Result<Staff
         name: input.name.clone(),
         role: input.role.clone(),
         active: input.active,
+        pin_set: pin_hash != UNSET_PIN,
     })
 }
 
 pub fn list_staff_conn(conn: &Connection) -> Result<Vec<StaffRecord>, String> {
     let mut stmt = conn
-        .prepare("SELECT id, name, role, active FROM staff ORDER BY name")
+        .prepare("SELECT id, name, role, active, pin_hash FROM staff ORDER BY name")
         .map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map([], |row| {
@@ -85,6 +91,7 @@ pub fn list_staff_conn(conn: &Connection) -> Result<Vec<StaffRecord>, String> {
                 name: row.get(1)?,
                 role: row.get(2)?,
                 active: row.get::<_, i64>(3)? != 0,
+                pin_set: row.get::<_, String>(4)? != UNSET_PIN,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -185,17 +192,72 @@ mod tests {
             },
         );
         assert!(short.is_err());
-        let missing = upsert_staff_conn(
+    }
+
+    #[test]
+    fn roster_sync_without_pin_creates_unset_staff() {
+        let conn = test_conn();
+        let staff = upsert_staff_conn(
             &conn,
             &StaffUpsert {
-                id: None,
+                id: Some("staff-remote-1".into()),
                 name: "Bob".into(),
                 pin: None,
                 role: "cashier".into(),
                 active: true,
             },
-        );
-        assert!(missing.is_err());
+        )
+        .unwrap();
+        assert!(!staff.pin_set);
+        assert!(!verify_pin_conn(&conn, "staff-remote-1", "1234").unwrap());
+
+        // manager sets a local PIN later
+        upsert_staff_conn(
+            &conn,
+            &StaffUpsert {
+                id: Some("staff-remote-1".into()),
+                name: "Bob".into(),
+                pin: Some("4321".into()),
+                role: "cashier".into(),
+                active: true,
+            },
+        )
+        .unwrap();
+        assert!(verify_pin_conn(&conn, "staff-remote-1", "4321").unwrap());
+        let listed = list_staff_conn(&conn).unwrap();
+        assert!(listed[0].pin_set);
+    }
+
+    #[test]
+    fn roster_upsert_preserves_local_pin() {
+        let conn = test_conn();
+        upsert_staff_conn(
+            &conn,
+            &StaffUpsert {
+                id: Some("s1".into()),
+                name: "Ana".into(),
+                pin: Some("1234".into()),
+                role: "cashier".into(),
+                active: true,
+            },
+        )
+        .unwrap();
+        // roster re-sync without pin must not wipe the local PIN
+        upsert_staff_conn(
+            &conn,
+            &StaffUpsert {
+                id: Some("s1".into()),
+                name: "Ana M.".into(),
+                pin: None,
+                role: "manager".into(),
+                active: true,
+            },
+        )
+        .unwrap();
+        assert!(verify_pin_conn(&conn, "s1", "1234").unwrap());
+        let listed = list_staff_conn(&conn).unwrap();
+        assert_eq!(listed[0].name, "Ana M.");
+        assert_eq!(listed[0].role, "manager");
     }
 
     #[test]
@@ -216,6 +278,6 @@ mod tests {
         upsert(&conn, "Ana", Some("1234"));
         let json = serde_json::to_string(&list_staff_conn(&conn).unwrap()).unwrap();
         assert!(!json.contains('$'));
-        assert!(!json.contains("pin"));
+        assert!(!json.contains("pinHash"));
     }
 }

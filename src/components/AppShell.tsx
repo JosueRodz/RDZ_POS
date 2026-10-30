@@ -13,7 +13,9 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Toaster } from "@/components/ui/sonner";
 import { useI18n, type DictKey } from "@/lib/i18n";
+import { endTerminalSession } from "@/lib/session/bootstrap";
 import { useSync } from "@/store/sync";
+import { useSession } from "@/store/session";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS: { to: string; icon: typeof ShoppingCart; labelKey: DictKey }[] = [
@@ -57,11 +59,16 @@ function LocaleToggle() {
 
 export function AppShell() {
   const t = useI18n((s) => s.t);
+  const session = useSession((s) => s.session);
   return (
     <div className="flex h-screen bg-background text-foreground">
       <nav className="flex w-56 shrink-0 flex-col border-r bg-muted/40 p-3">
-        <div className="mb-4 px-2 pt-2 text-xl font-bold tracking-tight">
+        <div className="mb-1 px-2 pt-2 text-xl font-bold tracking-tight">
           RDZ POS
+        </div>
+        <div className="mb-4 truncate px-2 text-xs text-muted-foreground">
+          {session?.companyName ?? session?.companyId ?? ""}
+          {session?.devMode ? " · dev" : ""}
         </div>
         <div className="flex flex-1 flex-col gap-1">
           {NAV_ITEMS.map(({ to, icon: Icon, labelKey }) => (
@@ -86,6 +93,19 @@ export function AppShell() {
         <div className="flex items-center justify-between px-2 pb-1">
           <SyncBadge />
           <LocaleToggle />
+        </div>
+        <div className="flex items-center justify-between gap-1 px-2 pb-1 pt-2">
+          <span className="truncate text-sm font-medium">
+            {session?.staffName ?? "—"}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 shrink-0 text-xs text-muted-foreground"
+            onClick={() => void endTerminalSession()}
+          >
+            {t("common.signOut")}
+          </Button>
         </div>
       </nav>
       <main className="flex-1 overflow-hidden">
