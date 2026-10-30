@@ -1,0 +1,59 @@
+import { create } from "zustand";
+import type { CartLine, CatalogItem, CartLineModifier } from "@/lib/types";
+
+interface CartState {
+  lines: CartLine[];
+  tipCents: number;
+  addFromCatalog: (
+    item: CatalogItem,
+    modifiers?: CartLineModifier[],
+    note?: string,
+  ) => void;
+  updateQuantity: (lineId: string, quantity: number) => void;
+  removeLine: (lineId: string) => void;
+  setNote: (lineId: string, note: string) => void;
+  setTipCents: (tipCents: number) => void;
+  clear: () => void;
+}
+
+function newLineId(): string {
+  return crypto.randomUUID();
+}
+
+export const useCart = create<CartState>((set) => ({
+  lines: [],
+  tipCents: 0,
+  addFromCatalog: (item, modifiers = [], note) =>
+    set((state) => ({
+      lines: [
+        ...state.lines,
+        {
+          id: newLineId(),
+          catalogItemId: item.id,
+          name: item.name,
+          unitPriceCents: item.priceCents,
+          quantity: 1,
+          taxable: item.taxable,
+          modifiers,
+          note,
+        },
+      ],
+    })),
+  updateQuantity: (lineId, quantity) =>
+    set((state) => ({
+      lines:
+        quantity <= 0
+          ? state.lines.filter((l) => l.id !== lineId)
+          : state.lines.map((l) =>
+              l.id === lineId ? { ...l, quantity } : l,
+            ),
+    })),
+  removeLine: (lineId) =>
+    set((state) => ({ lines: state.lines.filter((l) => l.id !== lineId) })),
+  setNote: (lineId, note) =>
+    set((state) => ({
+      lines: state.lines.map((l) => (l.id === lineId ? { ...l, note } : l)),
+    })),
+  setTipCents: (tipCents) => set({ tipCents: Math.max(0, tipCents) }),
+  clear: () => set({ lines: [], tipCents: 0 }),
+}));

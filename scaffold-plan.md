@@ -1,0 +1,79 @@
+# RDZ POS — Scaffold Plan & Progress Tracker
+
+_Status: APPROVED — execution starting with M1._
+_Last updated: 2026-10-30_
+_Companion docs: `pos-easy2bill-integration.md` (binding rules), `open-source-tool-stack-map.md` (services context)._
+
+## Locked decisions (2026-10-30)
+
+| Decision | Choice |
+|---|---|
+| Shell | Tauri v2, Windows-first (counter PCs, Windows tablets) |
+| Frontend | React + TypeScript, Zustand, react-router |
+| UI | Tailwind + shadcn/ui, touch-first register layout |
+| Package manager | npm |
+| Local-first store | SQLite via Rust commands (rusqlite), outbox pattern |
+| Cloud | Firebase JS SDK in webview (Auth + Firestore) |
+| Firestore schema | `companies/{companyId}/pos*` subcollections + field-stamped `companyId/userId/terminalId/locationId/staffId` |
+| Staff auth | One Firebase terminal session + local staff PINs (hashed, verified in Rust) |
+| Identity | Product "RDZ POS", bundle `com.rdz.pos` |
+| Taxes | Company-configured `CompanyInfo.taxes[]`; default IVU 10.5% + 1% municipal; per-item taxable flags |
+| Restaurant-bot | Out of scope; `posCatalog` stays Firestore-readable for Dify later |
+| Repo/testing | git init; Vitest (TS: sync, tax math) + cargo test (Rust: outbox, SQLite) |
+| Scaffold scope | Full shell (stubs) + register depth + working sync skeleton |
+
+## Firestore collections (under `companies/{companyId}/`)
+
+`posSales`, `posReversals`, `posTabs`, `posCloseouts`, `posCatalog`, `posTerminals`,
+`posLocations`, `posStaff`, `posDailySummaries`, `posInvoiceLinks/{saleId}` (exactly-once
+sale→invoice map; separate collection because sales are append-only).
+Invoices reuse `counters/invoiceSequences` → `INV{YYYYMMDD}-{####}`, full UI shape
+(per integration doc §6 lesson).
+
+## Non-negotiables inherited from `pos-easy2bill-integration.md`
+
+- Local-first: sale writes SQLite → returns instantly → outbox syncs with retries.
+- Idempotency: client-generated UUID = Firestore doc ID; retries never double-book.
+- Append-only: voids/refunds/payouts are reversal records with staff attribution.
+- Money: integer cents locally; Firestore numbers match Easy2Bill conventions so
+  sale total = invoice total reconciles exactly.
+- Card/ATH Móvil are record-only. No PCI scope. No offline card promises.
+- Web/Easy2Bill never edit POS data; POS is the source.
+- No agent keys in code/docs/memory.
+
+## Milestones & progress
+
+- [x] **M1 — Project bootstrap**: `create-tauri-app` (React-TS), Tailwind + shadcn/ui,
+      router, i18n (es/en) skeleton, git init, app boots via `npm run tauri dev`
+- [ ] **M2 — Rust data layer**: SQLite schema + migrations (sales, sale_items, tabs,
+      catalog, reversals, closeouts, staff, invoice_links, outbox, kv), Tauri commands,
+      cargo tests
+- [ ] **M3 — Auth & scoping**: Firebase init, terminal sign-in, `users/{uid}.companyId`
+      resolution, posStaff roster sync + PIN verification command
+- [ ] **M4 — Register flow (local)**: catalog grid → cart (modifiers/notes) → payment
+      (cash/card/ATH record-only) → tip → IVU breakdown → commit + outbox enqueue →
+      pending-sync badge
+- [ ] **M5 — Sync engine**: outbox worker → Firestore emulator, backoff retries,
+      idempotency + offline round-trip tests (Vitest)
+- [ ] **M6 — Shell stubs + nav**: catalog, tabs, closeout, reversals, reports, settings
+- [ ] **M7 — Invoice path**: "invoice this sale" → full UI-shaped invoice +
+      `posInvoiceLinks` (behind emulator until rules land)
+- [ ] **M8 — Docs & verification**: README, proposed `firestore.rules` snippet for
+      Easy2Bill repo (pos* + counters), all tests green
+
+## Cross-repo dependency (Easy2Bill)
+
+`firestore.rules` currently has **no** `pos*` or `counters` matches — must be added in
+the Easy2Bill repo before live sync. Scaffold develops against the Firestore emulator.
+
+## Out of scope (v1 scaffold)
+
+ESC/POS printing implementation (stub interface only), auto-updater, multi-location /
+multi-register UI, Android, restaurant-bot, kitchen display.
+
+## Progress log
+
+| Date | Milestone | Note |
+|---|---|---|
+| 2026-10-30 | Planning | Decisions locked; schema verified against Easy2Bill workspace (`firestoreService.ts:142`, `types.ts:161`, `firestore.rules`) |
+| 2026-10-30 | M1 done | Tauri v2 + React 19 + TS scaffold; Tailwind v4 + shadcn (radix/nova); HashRouter shell (register + 6 stubs); i18n es/en toggle; Zustand stores (session/cart/sync); money lib with IVU calc + 8 Vitest tests green; `vite build` + `cargo check` green; crate `rdz-pos` / `com.rdz.pos`; `.env.example` for Firebase config |
