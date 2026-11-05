@@ -1,11 +1,34 @@
-import { doc, setDoc } from "firebase/firestore";
+import { deleteDoc, doc, setDoc } from "firebase/firestore";
 import { getDb } from "@/lib/firebase/profile";
-import { companyCollection } from "@/lib/firebase/paths";
+import { COMPANIES_COLLECTION, companyCollection } from "@/lib/firebase/paths";
 import { pos } from "@/lib/tauri";
 import { useSync } from "@/store/sync";
 
 const POLL_INTERVAL_MS = 5_000;
 const BATCH_SIZE = 25;
+
+type OutboxRoute =
+  | { kind: "subcollection" }
+  | { kind: "company"; merge: true };
+
+/** Explicit entity routing. Unknown types fail loudly instead of writing to an
+ * unintended path. */
+const OUTBOX_ROUTES: Record<string, OutboxRoute> = {
+  posSales: { kind: "subcollection" },
+  posReversals: { kind: "subcollection" },
+  posTabs: { kind: "subcollection" },
+  posCloseouts: { kind: "subcollection" },
+  posCatalog: { kind: "subcollection" },
+  posInvoiceLinks: { kind: "subcollection" },
+  invoices: { kind: "subcollection" },
+  posStaff: { kind: "subcollection" },
+  posSettings: { kind: "subcollection" },
+  posCategories: { kind: "subcollection" },
+  posInventory: { kind: "subcollection" },
+  posStockMovements: { kind: "subcollection" },
+  posReservations: { kind: "subcollection" },
+  companyProfile: { kind: "company", merge: true },
+};
 
 let timer: ReturnType<typeof setInterval> | null = null;
 let draining = false;
@@ -27,11 +50,10 @@ export interface DrainResult {
 }
 
 /**
- * One outbox pass. Each entry is written with setDoc to
- * companies/{companyId}/{entityType}/{entityId} — the entity id IS the
- * Firestore doc id (client-generated UUID for sales), so a retried entry
- * overwrites the same document and can never double-book (integration doc §3).
- * Failures go back to the Rust outbox which owns attempts + backoff.
+ * One outbox pass. Subcollection entities are written with setDoc to
+ * companies/{companyId}/{entityType}/{entityId}; companyProfile targets the
+ * root companies/{companyId} document with merge semantics. A payload carrying
+ * __delete is removed from the cloud instead.
  */
 export async function drainOutbox(companyId: string): Promise<DrainResult> {
   const db = getDb();
@@ -43,12 +65,29 @@ export async function drainOutbox(companyId: string): Promise<DrainResult> {
   let synced = 0;
   let failed = 0;
   for (const entry of entries) {
+    const route = OUTBOX_ROUTES[entry.entityType];
+    if (!route) {
+      await pos.outboxMarkFailed(
+        entry.id,
+        `Unknown outbox entity type: ${entry.entityType}`,
+      );
+      failed++;
+      continue;
+    }
     try {
       const payload = JSON.parse(entry.payload) as Record<string, unknown>;
-      await setDoc(
-        doc(db, companyCollection(companyId, entry.entityType), entry.entityId),
-        payload,
-      );
+      const target =
+        route.kind === "company"
+          ? doc(db, COMPANIES_COLLECTION, companyId)
+          : doc(db, companyCollection(companyId, entry.entityType), entry.entityId);
+
+      if (payload.__delete === true) {
+        await deleteDoc(target);
+      } else if (route.kind === "company") {
+        await setDoc(target, payload, { merge: route.merge });
+      } else {
+        await setDoc(target, payload);
+      }
       await pos.outboxMarkSynced([entry.id]);
       synced++;
     } catch (err) {

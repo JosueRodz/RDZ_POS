@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Orders - RDZ System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #fcfcfc; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+    </style>
+</head>
+<body class="h-screen overflow-hidden">
+
+    <div class="flex h-full w-full">
+        
+        <!-- Left Navigation Bar -->
+        <aside class="w-20 bg-white border-r border-gray-200 flex flex-col items-center py-6 space-y-8 shadow-sm z-50">
+            <div class="mb-4 px-2">
+                <div class="w-10 h-10 bg-orange-500 rounded-lg flex items-center justify-center text-white font-bold text-sm shadow-md">
+                    <i data-lucide="cloud" class="w-6 h-6"></i> RDZ
+                </div>
+            </div>
+
+            <nav class="flex flex-col space-y-8 text-center">
+                <a href="#" title="Dashboard" class="text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="layout-grid" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Staff Management" class="text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="users" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Tables" class="text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="table" class="w-6 h-6"></i>
+                </a>
+                <!-- Orders - Active State -->
+                <a href="#" title="Orders" class="text-orange-500 border-r-2 border-orange-500 pr-1">
+                    <i data-lucide="shopping-cart" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Inventory List" class="text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="clipboard-list" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Analytics & Reports" class="text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Settings" class="text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="settings" class="w-6 h-6"></i>
+                </a>
+            </nav>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 flex flex-col overflow-hidden">
+            
+            <!-- Top Header Bar -->
+            <header class="h-20 bg-white border-b border-gray-200 px-4 flex items-center justify-between shrink-0">
+                <div class="flex items-center flex-1 max-w-2xl">
+                    <input type="text" placeholder="Search products..." 
+                           class="w-full pl-10 pr-4 py-2 bg-gray-100 border rounded-lg focus:bg-white focus:border-orange-300 transition-all outline-none">
+                </div>
+
+                <div class="flex items-center space-x-6 ml-4">
+                    <button class="p-2 text-gray-500 hover:bg-gray-100 rounded-full"><i data-lucide="refresh-cw" class="w-5 h-5"></i></button>
+                    <div class="flex items-center gap-3 bg-white px-4 py-2 border border-gray-100 rounded-xl shadow-sm">
+                        <img src="https://images.unsplash.com/photo-14947901083c9-f16031d676da?w=100&h=100&fit=crop" alt="" class="w-10 h-10 rounded-full object-cover">
+                        <div class="flex flex-col"><span class="text-sm font-bold leading-none">Elina Gilbert</span><span class="text-[10px] text-gray-400 uppercase mt-0.5">CASHIER</span></div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Order Content Area -->
+            <div class="flex-1 overflow-hidden flex">
+                
+                <!-- Center Section: Product Grid -->
+                <div class="flex-[2.5] p-6 bg-white overflow-y-auto custom-scrollbar border-r border-gray-100">
+                    
+                    <!-- Table Selection Bar (above grid) - FIXED LAYOUT -->
+                    <div class="bg-white border-b p-3 flex items-center justify-between overflow-x-auto no-scrollbar mb-4">
+                        
+                        <!-- Left: Table Pills Container -->
+                        <div class="flex space-x-3 shrink-0">
+                            <button title="Previous Table" class="flex items-center bg-gray-100 border border-gray-200 px-4 py-1.5 rounded-full text-sm font-medium text-gray-700 hover:bg-gray-200 transition whitespace-nowrap">
+                                Table #42 <i data-lucide="x" class="ml-2 w-3 h-3"></i>
+                            </button>
+                            <button title="Current Table" class="flex items-center bg-orange-50 border border-orange-200 px-4 py-1.5 rounded-full text-sm font-bold text-orange-700 ring-2 ring-orange-500 ring-offset-2 whitespace-nowrap">
+                                Table #43 <i data-lucide="x" class="ml-2 w-3 h-3"></i>
+                            </button>
+                        </div>
+
+                        <!-- Right: Category Filters Container -->
+                        <div class="flex space-x-2 shrink-0">
+                            <button class="bg-orange-50 text-orange-600 border border-orange-100 px-4 py-1 rounded-full text-sm font-medium whitespace-nowrap">All Menu</button>
+                            <button class="text-gray-500 bg-white border border-gray-200 px-4 py-1 rounded-full text-sm hover:bg-gray-50 whitespace-nowrap">Drinks</button>
+                            <button class="text-gray-500 bg-white border border-gray-200 px-4 py-1 rounded-full text-sm hover:bg-gray-50 whitespace-nowrap">Snacks</button>
+                        </div>
+
+                        <!-- New Table Button - Separate container with ml-auto -->
+                        <div class="shrink-0">
+                            <button class="bg-orange-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 shadow-md hover:bg-orange-600 transition whitespace-nowrap">
+                                <i data-lucide="plus" class="w-4 h-4"></i> New Table
+                            </button>
+                        </div>
+
+                    </div>
+
+                    <!-- Product Grid -->
+                    <div class="grid grid-cols-3 gap-6">
+                        
+                        <!-- Item Card 1 (Burger) -->
+                        <div class="border border-gray-100 rounded-2xl p-4 shadow-sm hover:shadow-md transition-all bg-white group">
+                            <div class="bg-gray-50 rounded-xl mb-3 overflow-hidden aspect-square relative">
+                                <img src="https://images.unsplash.com/photo-1607013251379-e6eecfffe234?w=500&auto=format&fit=crop&q=60" class="w-full h-full object-cover">
+                                <div class="absolute inset-0 bg-black/5 group-hover:bg-transparent transition-all"></div>
+                            </div>
+                            <h3 class="font-bold text-gray-800 italic">Signature Burger</h3>
+                            <p class="text-[11px] text-gray-400 mb-3">Double patty with special house sauce.</p>
+                            <div class="flex justify-between items-center pt-2 border-t border-gray-50">
+                                <span class="font-bold text-lg">$12.99</span>
+                                <button class="bg-orange-500 text-white px-3 py-1 rounded flex items-center gap-1 text-sm font-bold shadow-md">
+                                    <i data-lucide="plus" class="w-4 h-4"></i> Add
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Item Card 2 (Wings) -->
+                        <div class="border border-gray-100 rounded-2xl p-4 shadow-sm hover:shadow-md transition-all bg-white group">
+                            <div class="bg-gray-50 rounded-xl mb-3 overflow-hidden aspect-square relative">
+                                <img src="https://images.unsplash.com/photo-1766589221522-d5beae155124?w=500&auto=format&fit=crop&q=60" class="w-full h-full object-cover">
+                                <div class="absolute inset-0 bg-black/5 group-hover:bg-transparent transition-all"></div>
+                            </div>
+                            <h3 class="font-bold text-gray-800 italic">Spiced Wings</h3>
+                            <p class="text-[11px] text-gray-400 mb-3">6 pieces of spicy fried chicken wings.</p>
+                            <div class="flex justify-between items-center pt-2 border-t border-gray-50">
+                                <span class="font-bold text-lg">$9.50</span>
+                                <button class="bg-orange-500 text-white px-3 py-1 rounded flex items-center gap-1 text-sm font-bold shadow-md">
+                                    <i data-lucide="plus" class="w-4 h-4"></i> Add
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Item Card 3 (Latte) -->
+                        <div class="border border-gray-100 rounded-2xl p-4 shadow-sm hover:shadow-md transition-all bg-white group">
+                            <div class="bg-gray-50 rounded-xl mb-3 overflow-hidden aspect-square relative">
+                                <img src="https://images.unsplash.com/photo-1517701550927-30cf4ba1dba5?w=500&auto=format&fit=crop&q=60" class="w-full h-full object-cover">
+                                <div class="absolute inset-0 bg-black/5 group-hover:bg-transparent transition-all"></div>
+                            </div>
+                            <h3 class="font-bold text-gray-800 italic">Iced Latte</h3>
+                            <p class="text-[11px] text-gray-400 mb-3">Freshly brewed coffee with chilled milk.</p>
+                            <div class="flex justify-between items-center pt-2 border-t border-gray-50">
+                                <span class="font-bold text-lg">$4.75</span>
+                                <button class="bg-orange-500 text-white px-3 py-1 rounded flex items-center gap-1 text-sm font-bold shadow-md">
+                                    <i data-lucide="plus" class="w-4 h-4"></i> Add
+                                </button>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Right Sidebar: Order Details -->
+                <div class="flex-1 bg-white border-l border-gray-200 flex flex-col shadow-lg max-w-[45%]">
+                    
+                    <!-- Table Info Header -->
+                    <div class="p-4 border-b bg-slate-50">
+                        <div class="grid grid-cols-3 gap-y-1 mb-2 text-[10px] uppercase tracking-wider text-gray-500 font-bold">
+                            <span>Table:</span>
+                            <span>Date/Time:</span>
+                            <span>Guests:</span>
+                        </div>
+                        <div class="flex justify-between items-center bg-white p-3 rounded-lg border border-gray-100 shadow-sm">
+                            <div class="flex flex-col">
+                                <span class="text-[10px] text-gray-400 uppercase font-bold leading-none">Table No.</span>
+                                <span class="text-xl font-extrabold text-orange-600">#05</span>
+                            </div>
+                            <div class="flex flex-col">
+                                <span class="text-[10px] text-gray-400 uppercase font-bold leading-none">Date/Time</span>
+                                <span class="text-sm font-bold">24/03/2024 14:30</span>
+                            </div>
+                            <div class="flex flex-col items-end">
+                                <span class="text-[10px] text-gray-400 uppercase font-bold leading-none">Guests</span>
+                                <span class="text-xl font-extrabold text-orange-600">4</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Order Items List -->
+                    <div class="flex-1 overflow-y-auto p-4 space-y-5 custom-scrollbar bg-white">
+                        
+                        <!-- Item 1 -->
+                        <div class="space-y-1 border-b pb-3">
+                            <div class="flex justify-between items-start">
+                                <span class="font-bold text-sm">1x Signature Burger</span>
+                                <span class="font-bold text-sm text-gray-800">$12.99</span>
+                            </div>
+                            <p class="text-[10px] text-orange-600 font-medium italic">Extra Cheese</p>
+                        </div>
+
+                        <!-- Item 2 -->
+                        <div class="space-y-1 border-b pb-3">
+                            <div class="flex justify-between items-start">
+                                <span class="font-bold text-sm">2x Spiced Wings</span>
+                                <span class="font-bold text-sm text-gray-800">$19.00</span>
+                            </div>
+                            <p class="text-[10px] text-orange-600 font-medium italic">No spice</p>
+                        </div>
+
+                        <!-- Item 3 -->
+                        <div class="space-y-1 border-b pb-3">
+                            <div class="flex justify-between items-start">
+                                <span class="font-bold text-sm">1x Iced Latte</span>
+                                <span class="font-bold text-sm text-gray-800">$4.75</span>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- Bottom Actions -->
+                    <div class="p-4 bg-slate-50 border-t space-y-3">
+                        
+                        <!-- Subtotal / Tax / Total -->
+                        <div class="flex flex-col gap-1 mb-4">
+                            <div class="flex justify-between text-sm px-2"><span class="text-gray-400">Subtotal</span> <span class="font-medium">$37.74</span></div>
+                            <div class="flex justify-between text-sm px-2"><span class="text-gray-400">Tax (8%)</span> <span class="font-medium">$3.02</span></div>
+                            <div class="h-[1px] bg-gray-200 my-1 mx-2"></div>
+                            <div class="flex justify-between font-bold text-lg px-2 border-b-2 border-orange-500 pb-3">
+                                <span class="text-black">Total</span> 
+                                <span class="text-green-600">$40.76</span>
+                            </div>
+                        </div>
+
+                        <!-- Payment Mode -->
+                        <div class="mb-4 text-center">
+                            <p class="text-[10px] font-bold text-gray-400 mb-2 uppercase tracking-widest">Payment Mode</p>
+                            <div class="flex justify-between space-x-1 p-1 bg-white border rounded-lg shadow-inner">
+                                <button class="flex-1 py-2 px-2 text-[10px] font-bold rounded-md bg-orange-100 text-orange-700 border border-orange-200">Cash</button>
+                                <button class="flex-1 py-2 px-2 text-[10px] font-bold rounded-md text-gray-400 hover:bg-gray-50">Card</button>
+                                <button class="flex-1 py-2 px-2 text-[10px] font-bold rounded-md text-gray-400 hover:bg-gray-50">Online</button>
+                            </div>
+                        </div>
+
+                        <!-- Action Buttons -->
+                        <div class="grid grid-cols-2 gap-3 pt-2">
+                            <button class="border border-red-100 bg-white text-red-600 py-3 rounded-xl font-bold hover:bg-red-50 transition shadow-sm active:scale-95">
+                                Cancel
+                            </button>
+                            <button class="bg-orange-500 text-white py-3 rounded-xl font-bold hover:bg-orange-600 shadow-lg shadow-orange-200/40 transition active:scale-95">
+                                Place Order
+                            </button>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>lucide.createIcons();</script>
+</body>
+</html>

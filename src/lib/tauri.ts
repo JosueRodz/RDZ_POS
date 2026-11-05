@@ -1,13 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   CatalogItem,
+  Category,
   CloseoutRecord,
+  InventoryItem,
   InvoiceLink,
   OutboxEntry,
+  PrintJob,
+  PrinterConfig,
+  ReservationRecord,
   ReversalRecord,
   SaleRecord,
   StaffRecord,
   StaffUpsert,
+  StockMovement,
+  StockMovementKind,
   TabRecord,
 } from "@/lib/types";
 
@@ -28,6 +35,10 @@ export const pos = {
 
   listStaff: () => invoke<StaffRecord[]>("list_staff"),
   upsertStaff: (staff: StaffUpsert) => invoke<StaffRecord>("upsert_staff", { staff }),
+  setStaffPin: (staffId: string, pin: string) =>
+    invoke<StaffRecord>("set_staff_pin", { staffId, pin }),
+  applyStaffRoster: (roster: StaffUpsert[]) =>
+    invoke<number>("apply_staff_roster", { roster }),
   verifyPin: (staffId: string, pin: string) => invoke<boolean>("verify_pin", { staffId, pin }),
 
   createSale: (sale: SaleRecord) => invoke<SaleRecord>("create_sale", { sale }),
@@ -40,10 +51,47 @@ export const pos = {
 
   upsertTab: (tab: TabRecord) => invoke<TabRecord>("upsert_tab", { tab }),
   listTabs: (status?: string | null) => invoke<TabRecord[]>("list_tabs", { status }),
+  getTab: (id: string) => invoke<TabRecord | null>("get_tab", { id }),
+  voidTab: (tabId: string, reason: string, amountCents: number, staffId: string) =>
+    invoke<TabRecord>("void_tab", { tabId, reason, amountCents, staffId }),
+  cancelTab: (tabId: string) => invoke<TabRecord>("cancel_tab", { tabId }),
+
+  listCategories: () => invoke<Category[]>("list_categories"),
+  upsertCategory: (category: Category) =>
+    invoke<Category>("upsert_category", { category }),
+  deleteCategory: (id: string) => invoke<void>("delete_category", { id }),
+
+  listInventory: (activeOnly?: boolean) =>
+    invoke<InventoryItem[]>("list_inventory", { activeOnly }),
+  upsertInventoryItem: (item: InventoryItem) =>
+    invoke<InventoryItem>("upsert_inventory_item", { item }),
+  adjustStock: (input: {
+    itemId: string;
+    kind: StockMovementKind;
+    quantity: number;
+    reason: string;
+    note?: string | null;
+    staffId?: string | null;
+  }) => invoke<InventoryItem>("adjust_stock", input),
+  listStockMovements: (itemId?: string | null, limit?: number) =>
+    invoke<StockMovement[]>("list_stock_movements", { itemId, limit }),
+
+  listReservations: (status?: string | null, tableNumber?: number | null) =>
+    invoke<ReservationRecord[]>("list_reservations", { status, tableNumber }),
+  upsertReservation: (reservation: ReservationRecord) =>
+    invoke<ReservationRecord>("upsert_reservation", { reservation }),
 
   createCloseout: (record: CloseoutRecord) =>
     invoke<CloseoutRecord>("create_closeout", { record }),
   listCloseouts: (limit?: number) => invoke<CloseoutRecord[]>("list_closeouts", { limit }),
+  closeDay: (input: {
+    closeout: CloseoutRecord;
+    invoice: Record<string, unknown> | null;
+    saleIds: string[];
+  }) =>
+    invoke<{ closeoutId: string; invoiceId: string | null }>("close_day", {
+      input,
+    }),
 
   upsertCatalogItem: (item: CatalogItem) =>
     invoke<CatalogItem>("upsert_catalog_item", { item }),
@@ -53,6 +101,8 @@ export const pos = {
     invoke<CatalogItem[]>("list_catalog", { activeOnly }),
 
   putInvoiceLink: (link: InvoiceLink) => invoke<InvoiceLink>("put_invoice_link", { link }),
+  invoiceSale: (saleId: string, createdAt: string) =>
+    invoke<InvoiceLink>("invoice_sale", { saleId, createdAt }),
   getInvoiceLink: (saleId: string) =>
     invoke<InvoiceLink | null>("get_invoice_link", { saleId }),
 
@@ -61,4 +111,26 @@ export const pos = {
   outboxMarkFailed: (id: number, error: string) =>
     invoke<void>("outbox_mark_failed", { id, error }),
   outboxSummary: () => invoke<OutboxSummary>("outbox_summary"),
+
+  saveSettings: (settings: Record<string, unknown>) =>
+    invoke<void>("save_settings", { settings }),
+  saveCompanyProfile: (profile: Record<string, unknown>) =>
+    invoke<void>("save_company_profile", { profile }),
+  cacheCompanyProfile: (profile: Record<string, unknown>) =>
+    invoke<void>("cache_company_profile", { profile }),
+
+  exportSnapshot: () => invoke<string>("export_snapshot"),
+  importSnapshot: (snapshot: string) =>
+    invoke<Record<string, number>>("import_snapshot", { snapshot }),
+
+  enqueuePrintJob: (kind: string, text: string, refId?: string | null) =>
+    invoke<PrintJob>("enqueue_print_job", { kind, text, refId }),
+  listPrintJobs: (status?: string | null, limit?: number) =>
+    invoke<PrintJob[]>("list_print_jobs", { status, limit }),
+  printClaimNext: () => invoke<PrintJob | null>("print_claim_next"),
+  reprintPrintJob: (id: string) => invoke<void>("reprint_print_job", { id }),
+  cancelPrintJob: (id: string) => invoke<void>("cancel_print_job", { id }),
+  getPrinterConfig: () => invoke<PrinterConfig | null>("get_printer_config"),
+  savePrinterConfig: (config: Record<string, unknown>) =>
+    invoke<void>("save_printer_config", { config }),
 };

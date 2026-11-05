@@ -1,0 +1,154 @@
+# Kitchen Printing Plan (ESC/POS)
+
+_Status: Approved, implementation not started_
+_Created: 2026-11-05_
+_Last updated: 2026-11-05_
+_Companion docs: `pos-easy2bill-integration.md`, `closeout-plan.md`,
+`implementation-progress.md`._
+
+## 1. Purpose
+
+Send kitchen tickets to a network ESC/POS printer when tabs are paid or fired,
+and print a Z-report on request at register close. Printing must never block a
+sale: jobs go through a durable local queue with retry, mirroring the outbox.
+
+## 2. Current State
+
+- `src-tauri/src/printing/mod.rs`: stub trait (`print_receipt`,
+  `print_kitchen_ticket`) returning `NotImplemented`.
+- No printer config, queue, or UI exists.
+- Catalog items carry `station` (unused for routing in v1); cart lines carry
+  modifiers and notes that must appear on tickets.
+
+## 3. Locked Decisions
+
+| Topic | Decision |
+|---|---|
+| Transport | Network ESC/POS over TCP port 9100 first; USB deferred |
+| Scope | Kitchen tickets + Z-report; customer receipts deferred |
+| Triggers | Auto-print unfired lines when a tab is paid; "Send to Kitchen" button fires incrementally; no auto Z (manual button) |
+| Firing model | Incremental: each cart line gets a `fired` flag; Send to Kitchen prints only unfired lines and marks them fired; paid tabs print only lines never fired |
+| Stations | Single combined ticket in v1 (no kitchen/bar split) |
+| Void tickets | No void printing; kitchen notified manually |
+| Reliability | Durable `print_jobs` queue with status, attempts, backoff, and a reprint/cancel UI; sale and close flows never fail because of the printer |
+| Text | Plain ASCII ESC/POS (init, bold, double-size header, cut); Spanish accents stripped ("Cafe", "Usted"); no images |
+| Config | Settings > Printing (manager-only): host, port (default 9100), ticket width (42/32 chars), Test Print; stored in kv `printer:v1` per terminal |
+| Auto-print toggle | Printing enabled only when a printer host is configured; no config = silent no-op queue |
+
+## 4. Architecture
+
+### 4.1 Rust
+
+- `printing/escpos.rs`: `sanitize()` (accent map), `TicketLines` builder ->
+  ESC/POS byte vec (ESC @ init, GS ! sizes, bold, 32/42-char rules, GS V cut).
+- `printing/tcp.rs`: `send(host, port, bytes)` with connect + write timeouts
+  using `TcpStream::connect_timeout` (resolve via `ToSocketAddrs`).
+- `print_jobs` table: `id, kind ('kitchen'|'zreport'|'test'), text, status
+  ('pending'|'sent'|'failed'|'canceled'), attempts, next_retry_at, last_error,
+  ref_id, created_at`.
+- Commands: `enqueue_print_job`, `list_print_jobs(status?)`,
+  `print_claim_next()` (atomically marks a due pending job 'sending' and
+  attempts TCP delivery; on success 'sent', on error 'failed' with
+  outbox-style backoff via the shared `backoff_ms`), `reprint_print_job(id)`,
+  `cancel_print_job(id)`.
+- `CartLine` gains `fired: bool` (serde default false); tabs `lines_json`
+  round-trips it; `sale_items` ignores it; Firestore payloads unchanged
+  (field omitted from line_payload).
+
+### 4.2 TypeScript
+
+- `src/lib/print/worker.ts`: interval drain (same lifecycle as sync worker:
+  start in AppShell when a printer host is configured, nudge after pay/send).
+- `src/lib/print/tickets.ts`: pure builders — `kitchenTicket(tab, lines)`,
+  `zReport(closeout, preview)` -> plain text (unit tested).
+- Settings > Printing tab: config form (dirty-tracked like other sections),
+  Test Print, queue list with status chips + Reprint/Cancel.
+- Register: "Send to Kitchen" button (visible when the active tab has unfired
+  lines); pay-tab flow enqueues the unfired remainder automatically.
+- Closeout: "Print Z" button per history row (enqueues from stored record).
+
+### 4.3 Ticket formats
+
+Kitchen:
+```
+== Table 4 ==        (double size)
+Marta · 05/11/2026 6:32 PM
+#tab-3f2a
+--------------------
+2x Hamburguesa
+   + Queso extra
+   !! SIN CEBOLLA
+1x Cafe
+[NEW]               (course marker when refiring)
+```
+Z-report: business date, terminal, sales/reversal counts, totals per payment,
+expected/counted/variance, invoice id, closing staff + time.
+
+## 5. Phase Tracker
+
+| Phase | Name | Status | Depends on | Deliverable |
+|---|---|---|---|---|
+| P1 | ESC/POS core + queue | Complete (verify) | - | escpos/tcp modules, print_jobs table + commands, sanitize + byte tests |
+| P2 | Worker + Printing settings | Complete (verify) | P1 | print worker, Settings > Printing (config, test print, queue UI) |
+| P3 | Kitchen + Z flows | Not started | P1, P2 | fired flags, Send to Kitchen, auto-print on pay, Print Z on closeout |
+| P4 | Hardening + docs | Not started | P1-P3 | tests, real-printer checklist, docs closeout |
+
+## 6. Acceptance Criteria
+
+- Paying a tab enqueues exactly one kitchen job containing only unfired lines;
+  the worker delivers it when the printer is reachable and never blocks the
+  sale.
+- Send to Kitchen prints only new lines and marks them fired; a second press
+  with no new lines is a no-op.
+- Test Print reaches a real printer with bold header, correct rules, and cut.
+- Failed jobs show in the queue with errors, retry with backoff, and support
+  manual Reprint/Cancel.
+- Z-report prints on demand from closeout history and matches the closeout
+  record's numbers.
+- No printer configured = everything still works; queue stays empty/no-op.
+
+## 7. Test Matrix
+
+- [ ] sanitize(): accent map, control-char stripping, width wrap at 42/32.
+- [ ] escpos byte stream: init/header sizes/bold/cut present and ordered.
+- [ ] TCP send: unreachable host -> failed with backoff, not a panic.
+- [ ] Queue commands: claim atomicity, status transitions, reprint resets.
+- [ ] fired flag round-trips through tab lines_json; absent from Firestore
+      payloads.
+- [ ] kitchenTicket/zReport builders: content, unfired-only filtering.
+- [ ] `npm test`, `cargo test --quiet`, `npm run build`.
+- [ ] Manual: real printer happy path + unplug mid-print recovery.
+
+## 8. Decision Log
+
+| Date | Decision |
+|---|---|
+| 2026-11-05 | Network TCP 9100 first; USB deferred |
+| 2026-11-05 | Kitchen tickets + Z-report only; receipts deferred |
+| 2026-11-05 | Incremental firing via per-line `fired` flag; auto-print unfired remainder on pay |
+| 2026-11-05 | No station split, no void printing in v1 |
+| 2026-11-05 | Durable queue with backoff + reprint/cancel UI (outbox pattern) |
+| 2026-11-05 | Manual Z print from closeout history |
+| 2026-11-05 | Plain ASCII text, accents stripped; no bitmap rendering |
+| 2026-11-05 | Config in Settings > Printing, per-terminal kv `printer:v1` |
+
+## 9. Progress Log
+
+| Date | Area | Status | Summary | Verification |
+|---|---|---|---|---|
+| 2026-11-05 | Plan | Done | Created printer plan with locked decisions | Document review |
+| 2026-11-05 | P1 escpos core + queue | Done (verify) | `printing/escpos.rs` (sanitize accent map, wrap, ESC @ init / GS ! sizes / ESC E bold / GS V cut, pure-ASCII guarantee), `printing/tcp.rs` (connect+io timeouts), V3 migration `print_jobs` table, queue commands (enqueue/list/claim-next with outbox-style backoff/reprint/cancel/config), `CartLine.fired` flag (local-only), TS types + `pos` bindings | `cargo test` 73 passed; `npm test` 110 passed; `npm run build` passes |
+| 2026-11-05 | P2 worker + settings | Done (verify) | `lib/print/worker.ts` (4s poll, claim-and-send, auto-stops when unconfigured, nudge on config/job change) wired into AppShell; Settings > Printing tab: host/port/width form (dirty-tracked), Test Print with status poll, print-queue list with status chips, attempts, errors, reprint/cancel | `npm test` 110 passed; `npm run build` passes |
+
+## 10. Risks and Follow-ups
+
+- Cheap Chinese printers deviate from strict ESC/POS (code pages, init
+  timing); the plain ASCII + basic-command choice minimizes this, but the
+  manual checklist must run on the actual hardware.
+- Hostname resolution is blocking; the worker calls it off the UI thread via
+  the Tauri command runtime. A DNS-less IP-only config is recommended in the UI.
+- Multiple printers (kitchen + bar) later: `print_jobs.kind` and a printer
+  list per station are the natural extension point.
+- Receipt printing (customer) and cash-drawer kick (`ESC p`) are deferred.
+- If the WebView blocks raw TCP, fall back to a Rust-side command worker
+  (already the plan: transport lives in Rust, TS only manages the queue).

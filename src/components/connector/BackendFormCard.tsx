@@ -1,0 +1,320 @@
+import { useCallback, useEffect, useState } from "react";
+import { CloudOff, Loader2, PlugZap, Search, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { getConnectorConfig, resolveConfig } from "@/lib/firebase/config";
+import {
+  connectorConfigFingerprint,
+  type ConnectorConfig,
+} from "@/lib/connector/model";
+import {
+  EMPTY_FORM,
+  buildConnectorConfig,
+  formFromConfig,
+  type ConnectorForm,
+} from "@/lib/connector/form";
+import { discoverConfig, DiscoveryError } from "@/lib/connector/discover";
+import { clearConnector, loadConnector, saveConnector } from "@/lib/connector/persist";
+
+const FIELD_CLASS =
+  "w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm";
+const LABEL_CLASS =
+  "block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1";
+const SECTION_CARD =
+  "bg-white border border-gray-100 rounded-2xl p-5 shadow-sm";
+
+const ENVIRONMENTS: { id: ConnectorForm["environment"]; label: string }[] = [
+  { id: "production", label: "Production" },
+  { id: "staging", label: "Staging" },
+  { id: "emulator", label: "Emulator (local)" },
+];
+
+export function BackendFormCard() {
+  const [saved, setSaved] = useState<ConnectorConfig | null>(null);
+  const [form, setForm] = useState<ConnectorForm>(EMPTY_FORM);
+  const [loading, setLoading] = useState(true);
+  const [discovering, setDiscovering] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const stored = await loadConnector();
+      setSaved(stored);
+      if (stored) {
+        setForm(formFromConfig(stored));
+      } else {
+        const env = resolveConfig();
+        setForm(
+          env
+            ? {
+                ...EMPTY_FORM,
+                projectId: env.projectId,
+                apiKey: env.apiKey,
+                appId: env.appId,
+                authDomain: env.authDomain,
+              }
+            : EMPTY_FORM,
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const applied = getConnectorConfig();
+  const restartPending =
+    saved !== null &&
+    (applied === null ||
+      connectorConfigFingerprint(saved) !== connectorConfigFingerprint(applied));
+
+  async function onDiscover() {
+    setDiscovering(true);
+    try {
+      const discovered = await discoverConfig(form.projectId, form.environment);
+      setForm({ ...formFromConfig(discovered), mode: "discover" });
+      toast.success("Config discovered - review and save");
+    } catch (err) {
+      toast.error(err instanceof DiscoveryError ? err.message : String(err));
+    } finally {
+      setDiscovering(false);
+    }
+  }
+
+  async function onSave() {
+    const result = buildConnectorConfig(form, Date.now());
+    if ("error" in result) {
+      toast.error(result.error);
+      return;
+    }
+    setSaving(true);
+    try {
+      await saveConnector(result.config);
+      toast.success("Connector saved - restart the POS to connect");
+      await refresh();
+    } catch (err) {
+      toast.error(String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function onRemove() {
+    try {
+      await clearConnector();
+      toast.success("Saved connector removed - restart to fall back to build config");
+      await refresh();
+    } catch (err) {
+      toast.error(String(err));
+    }
+  }
+
+  return (
+    <div className={SECTION_CARD}>
+      <h2 className="text-lg font-bold text-gray-900 mb-4">Easy2Bill Backend</h2>
+
+      {loading ? (
+        <p className="text-sm text-gray-400">Loading.</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 mb-4">
+            <div>
+              <label className={LABEL_CLASS}>Environment</label>
+              <select
+                value={form.environment}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    environment: event.target.value as ConnectorForm["environment"],
+                  })
+                }
+                className={FIELD_CLASS}
+              >
+                {ENVIRONMENTS.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={LABEL_CLASS}>Setup mode</label>
+              <select
+                value={form.mode}
+                onChange={(event) =>
+                  setForm({ ...form, mode: event.target.value as ConnectorForm["mode"] })
+                }
+                className={FIELD_CLASS}
+              >
+                <option value="discover">Discover from project id</option>
+                <option value="manual">Paste full config</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-3 mb-4">
+            <div className={form.mode === "discover" ? "" : "md:col-span-2"}>
+              <label className={LABEL_CLASS}>Project ID</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={form.projectId}
+                  onChange={(event) =>
+                    setForm({ ...form, projectId: event.target.value })
+                  }
+                  className={FIELD_CLASS}
+                  placeholder="easy2bill-production"
+                />
+                {form.mode === "discover" ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="shrink-0 h-auto px-3 rounded-lg border-gray-200"
+                    disabled={discovering || !form.projectId.trim()}
+                    onClick={() => void onDiscover()}
+                  >
+                    {discovering ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Search className="w-4 h-4" />
+                    )}
+                  </Button>
+                ) : null}
+              </div>
+              {form.mode === "discover" ? (
+                <p className="text-xs text-gray-400 mt-1.5">
+                  Fetches the web config from{" "}
+                  <code>{form.projectId || "project"}.firebaseapp.com/__/firebase/init.json</code>.
+                  Requires Firebase Hosting; use "Paste full config" otherwise.
+                </p>
+              ) : null}
+            </div>
+
+            {form.mode === "manual" ? (
+              <>
+                <div>
+                  <label className={LABEL_CLASS}>API Key</label>
+                  <input
+                    type="text"
+                    value={form.apiKey}
+                    onChange={(event) => setForm({ ...form, apiKey: event.target.value })}
+                    className={FIELD_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className={LABEL_CLASS}>App ID</label>
+                  <input
+                    type="text"
+                    value={form.appId}
+                    onChange={(event) => setForm({ ...form, appId: event.target.value })}
+                    className={FIELD_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className={LABEL_CLASS}>Auth Domain (optional)</label>
+                  <input
+                    type="text"
+                    value={form.authDomain}
+                    onChange={(event) =>
+                      setForm({ ...form, authDomain: event.target.value })
+                    }
+                    className={FIELD_CLASS}
+                    placeholder="<projectId>.firebaseapp.com"
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 content-start">
+                <div>
+                  <label className={LABEL_CLASS}>API Key</label>
+                  <input
+                    type="text"
+                    value={form.apiKey}
+                    readOnly
+                    className={`${FIELD_CLASS} ${form.apiKey ? "" : "text-gray-400 italic"}`}
+                    placeholder={form.apiKey ? "" : "Fill via Discover"}
+                  />
+                </div>
+                <div>
+                  <label className={LABEL_CLASS}>App ID</label>
+                  <input
+                    type="text"
+                    value={form.appId}
+                    readOnly
+                    className={`${FIELD_CLASS} ${form.appId ? "" : "text-gray-400 italic"}`}
+                    placeholder={form.appId ? "" : "Fill via Discover"}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {form.environment === "emulator" ? (
+            <div className="grid grid-cols-2 gap-3 mb-4">
+              <div>
+                <label className={LABEL_CLASS}>Emulator host</label>
+                <input
+                  type="text"
+                  value={form.emulatorHost}
+                  onChange={(event) =>
+                    setForm({ ...form, emulatorHost: event.target.value })
+                  }
+                  className={FIELD_CLASS}
+                />
+              </div>
+              <div>
+                <label className={LABEL_CLASS}>Emulator port</label>
+                <input
+                  type="number"
+                  value={form.emulatorPort}
+                  onChange={(event) =>
+                    setForm({ ...form, emulatorPort: event.target.value })
+                  }
+                  className={FIELD_CLASS}
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <div className="flex items-center gap-3 flex-wrap">
+            <Button
+              onClick={() => void onSave()}
+              disabled={saving}
+              className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50 flex items-center gap-2"
+            >
+              <PlugZap className="w-4 h-4" />
+              {saving ? "Saving." : "Save Connector"}
+            </Button>
+            {saved ? (
+              <Button
+                variant="ghost"
+                onClick={() => void onRemove()}
+                className="h-auto px-3 py-2 rounded-lg text-red-600 hover:bg-red-50 flex items-center gap-2"
+              >
+                <Trash2 className="w-4 h-4" /> Remove saved connector
+              </Button>
+            ) : null}
+          </div>
+
+          {restartPending ? (
+            <div className="mt-4 flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-xl p-3">
+              <CloudOff className="w-4 h-4 text-amber-600 shrink-0" />
+              <p className="text-sm text-amber-800">
+                Connector saved. Restart the POS to apply it.
+              </p>
+            </div>
+          ) : null}
+
+          <p className="text-xs text-gray-400 mt-4">
+            These values identify the Easy2Bill backend; they are not secrets
+            and are stored locally only.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}

@@ -21,25 +21,33 @@ vi.mock("@tauri-apps/api/core", () => ({
         return null;
       case "list_staff":
         return [...staffTable.values()];
-      case "upsert_staff": {
-        const s = args.staff as {
-          id?: string | null;
-          name: string;
-          pin?: string | null;
-          role: string;
-          active: boolean;
-        };
-        const id = s.id ?? crypto.randomUUID();
-        const existing = staffTable.get(id);
-        const rec = {
-          id,
-          name: s.name,
-          role: s.role,
-          active: s.active,
-          pinSet: s.pin ? true : (existing?.pinSet ?? false),
-        };
-        staffTable.set(id, rec);
-        return rec;
+      case "upsert_staff":
+      case "apply_staff_roster": {
+        const list =
+          cmd === "apply_staff_roster"
+            ? (args.roster as Array<Record<string, unknown>>)
+            : [args.staff as Record<string, unknown>];
+        for (const s of list) {
+          const id = (s.id as string | undefined) ?? crypto.randomUUID();
+          const existing = staffTable.get(id);
+          const rec = {
+            id,
+            name: s.name as string,
+            role: s.role as string,
+            active: s.active as boolean,
+            pinSet: s.pin ? true : (existing?.pinSet ?? false),
+          };
+          staffTable.set(id, rec);
+        }
+        return cmd === "apply_staff_roster"
+          ? list.length
+          : staffTable.get((list[0].id as string | undefined) ?? "");
+      }
+      case "set_staff_pin": {
+        const existing = staffTable.get(args.staffId as string);
+        if (!existing) throw new Error("Staff member not found");
+        existing.pinSet = true;
+        return existing;
       }
       default:
         throw new Error(`unexpected command ${cmd}`);

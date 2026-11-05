@@ -78,6 +78,13 @@ pub fn set_catalog_status_conn(conn: &Connection, id: &str, status: &str) -> Res
         params![status, now_ms(), id],
     )
     .map_err(|e| e.to_string())?;
+    // Re-enqueue the updated document so the status change reaches Firestore.
+    if let Some(item) = list_catalog_conn(conn, false)?
+        .into_iter()
+        .find(|item| item.id == id)
+    {
+        requeue_conn(conn, "posCatalog", &item.id, &catalog_payload(&item))?;
+    }
     Ok(())
 }
 
@@ -215,5 +222,16 @@ mod tests {
         set_catalog_status_conn(&conn, "item-1", "inactive").unwrap();
         assert!(list_catalog_conn(&conn, true).unwrap().is_empty());
         assert_eq!(list_catalog_conn(&conn, false).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn status_change_requeues_payload() {
+        let conn = test_conn();
+        upsert_catalog_item_conn(&conn, &test_item("item-1")).unwrap();
+        conn.execute("DELETE FROM outbox", []).unwrap();
+        set_catalog_status_conn(&conn, "item-1", "inactive").unwrap();
+        let entries = pending_conn(&conn, 10).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].payload.contains("inactive"));
     }
 }

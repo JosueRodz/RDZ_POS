@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Inventory - RDZ System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #fcfcfc; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+    </style>
+</head>
+<body class="h-screen overflow-hidden">
+
+    <div class="flex h-full w-full">
+        
+        <!-- Left Navigation Bar (exact template) -->
+        <aside class="w-20 bg-white border-r border-gray-200 flex flex-col items-center py-6 space-y-8 shadow-sm z-50">
+            <div class="mb-4 px-2">
+                <div class="w-10 h-10 bg-orange-500 rounded-lg flex items-center justify-center text-white font-bold text-sm shadow-md">
+                    <i data-lucide="cloud" class="w-6 h-6"></i> RDZ
+                </div>
+            </div>
+
+            <nav class="flex flex-col space-y-8 text-center">
+                <a href="#" title="Dashboard" id="nav-dashboard" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="layout-grid" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Staff Management" id="nav-staff" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="users" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Tables" id="nav-tables" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="table" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Orders" id="nav-orders" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="shopping-cart" class="w-6 h-6"></i>
+                </a>
+                <!-- Inventory - Active State -->
+                <a href="#" title="Inventory List" class="text-orange-500 border-r-2 border-orange-500 pr-1">
+                    <i data-lucide="clipboard-list" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Analytics & Reports" id="nav-analytics" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Settings" id="nav-settings" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="settings" class="w-6 h-6"></i>
+                </a>
+            </nav>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 flex flex-col overflow-hidden">
+            
+            <!-- Top Header Bar (exact template) -->
+            <header class="h-20 bg-white border-b border-gray-200 px-4 flex items-center justify-between shrink-0">
+                <div class="flex items-center flex-1 max-w-2xl">
+                    <input type="text" placeholder="Search inventory..." 
+                           class="w-full pl-10 pr-4 py-2 bg-gray-100 border rounded-lg focus:bg-white focus:border-orange-300 transition-all outline-none">
+                </div>
+
+                <div class="flex items-center space-x-6 ml-4">
+                    <button class="p-2 text-gray-500 hover:bg-gray-100 rounded-full"><i data-lucide="refresh-cw" class="w-5 h-5"></i></button>
+                    <div class="flex items-center gap-3 bg-white px-4 py-2 border border-gray-100 rounded-xl shadow-sm">
+                        <img src="C:\Users\josue\Pictures_Local\avatar_2.webp" alt="" class="w-10 h-10 rounded-full object-cover">
+                        <div class="flex flex-col"><span class="text-sm font-bold leading-none">Elina Gilbert</span><span class="text-[10px] text-gray-400 uppercase mt-0.5">CASHIER</span></div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Inventory Content Area -->
+            <div class="flex-1 overflow-hidden flex">
+                
+                <!-- Center Section: Inventory Table & Filters -->
+                <div class="flex-[2.5] p-6 bg-white overflow-y-auto custom-scrollbar border-r border-gray-100">
+                    
+                    <!-- Page Title, Stock Status Badge & Add Button -->
+                    <div class="flex justify-between items-center mb-4">
+                        <h1 class="text-xl font-bold text-gray-900">Inventory Management</h1>
+                        <button class="bg-orange-500 hover:bg-orange-600 text-white px-3 py-2 rounded-lg text-sm font-bold flex items-center gap-2 shadow-md transition">
+                            <i data-lucide="plus" class="w-4 h-4"></i> New Stock Item
+                        </button>
+                    </div>
+
+                    <!-- Stock Status Badge -->
+                    <span class="inline-block mt-2 px-3 py-1 rounded-full bg-orange-50 text-orange-600 text-xs font-semibold border border-orange-100 shadow-sm">Stocked: 84%</span>
+
+                    <!-- Filter & Search Bar -->
+                    <div class="flex justify-between items-center mb-6 flex-wrap gap-3 mt-4">
+                        
+                        <!-- Global Search -->
+                        <div class="relative w-full sm:w-auto min-w-[200px]">
+                            <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4"></i>
+                            <input type="text" placeholder="Search by name, SKU or category..." 
+                                   class="w-full pl-9 pr-4 py-2 bg-gray-50 border rounded-lg focus:bg-white focus:border-orange-300 transition-all outline-none text-sm">
+                        </div>
+
+                        <!-- Category Filters -->
+                        <div class="flex gap-2 flex-wrap">
+                            <button class="px-3 py-1.5 rounded-full bg-orange-500 text-white text-xs font-bold shadow-sm">All Items</button>
+                            <button class="px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition">Produce</button>
+                            <button class="px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition">Bakery</button>
+                            <button class="px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition">Drinks</button>
+                            <button class="px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition">Supplies</button>
+                        </div>
+
+                        <!-- Status Filters -->
+                        <div class="flex gap-2 flex-wrap ml-auto">
+                            <button class="px-3 py-1.5 rounded-full bg-orange-500 text-white text-xs font-bold shadow-sm">All (142)</button>
+                            <button class="px-3 py-1.5 rounded-full bg-red-50 text-red-600 text-xs font-bold border border-red-100 shadow-sm">Critical (5)</button>
+                            <button class="px-3 py-1.5 rounded-full bg-orange-100 text-orange-700 text-xs font-bold border border-orange-200 shadow-sm">Low Stock (12)</button>
+                            <button class="px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition">Stable (125)</button>
+                        </div>
+
+                    </div>
+
+                    <!-- Inventory Table -->
+                    <div class="border border-gray-200 rounded-xl overflow-hidden bg-white shadow-sm">
+                        <table class="w-full min-w-[900px]">
+                            <thead>
+                                <tr class="bg-gray-50 text-left text-xs font-bold p-3 text-gray-500 uppercase tracking-wider border-b">
+                                    <th class="pb-2 pr-4">Item</th>
+                                    <th class="text-center pb-2 px-4">Quantity</th>
+                                    <th class="text-center pb-2 px-4">Unit</th>
+                                    <th class="pb-2 px-4">Category</th>
+                                    <th class="pb-2 px-4">Batch/Expiry</th>
+                                    <th class="pb-2 px-4">Status</th>
+                                    <th class="text-right pr-4 pb-2">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 text-sm">
+                                
+                                <!-- Row 1: OK -->
+                                <tr class="hover:bg-orange-50/30 transition-colors group cursor-pointer" onclick="openModal('view')">
+                                    <td class="p-3 pr-4">
+                                        <div><span class="font-bold text-gray-900">Fresh Hass Avocados</span></div>
+                                        <div class="text-[12px] text-gray-400 mt-0.5">SKU: AVOC-001 • Batch: B-2024-0315</div>
+                                    </td>
+                                    <td class="text-center py-3 font-medium text-gray-700">12</td>
+                                    <td class="text-center py-3 text-gray-500">Units</td>
+                                    <td class="py-3 text-gray-600">Produce</td>
+                                    <td class="py-3 text-xs text-gray-400">Expiry: 2024-03-18</td>
+                                    <td class="text-right pr-4 py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-green-50 text-green-700 text-xs font-bold border border-green-100 shadow-sm">OK</span></td>
+                                    <td class="text-right pr-4 py-3 space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <button onclick="openModal('adjust')" class="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition" title="Adjust Stock"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                                        <button onclick="openModal('waste')" class="p-1.5 hover:bg-red-100 rounded text-gray-600 hover:text-red-600 transition" title="Log Waste"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                    </td>
+                                </tr>
+
+                                <!-- Row 2: LOW STOCK -->
+                                <tr class="hover:bg-orange-50/30 transition-colors group cursor-pointer" onclick="openModal('view')">
+                                    <td class="p-3 pr-4">
+                                        <div><span class="font-bold text-gray-900">Sourdough Loaves</span></div>
+                                        <div class="text-[12px] text-gray-400 mt-0.5">SKU: BREAD-002 • Batch: B-2024-0316</div>
+                                    </td>
+                                    <td class="text-center py-3 font-medium text-red-600">8</td>
+                                    <td class="text-center py-3 text-gray-500">Units</td>
+                                    <td class="py-3 text-gray-600">Bakery</td>
+                                    <td class="py-3 text-xs text-gray-400">Expiry: 2024-03-17</td>
+                                    <td class="text-right pr-4 py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-red-50 text-red-700 text-xs font-bold border border-red-100 shadow-sm">LOW STOCK</span></td>
+                                    <td class="text-right pr-4 py-3 space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <button onclick="openModal('adjust')" class="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition" title="Adjust Stock"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                                        <button onclick="openModal('waste')" class="p-1.5 hover:bg-red-100 rounded text-gray-600 hover:text-red-600 transition" title="Log Waste"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                    </td>
+                                </tr>
+
+                                <!-- Row 3: OK -->
+                                <tr class="hover:bg-orange-50/30 transition-colors group cursor-pointer" onclick="openModal('view')">
+                                    <td class="p-3 pr-4">
+                                        <div><span class="font-bold text-gray-900">Espresso Beans (Dark)</span></div>
+                                        <div class="text-[12px] text-gray-400 mt-0.5">SKU: DRINK-003 • Batch: B-2024-0310</div>
+                                    </td>
+                                    <td class="text-center py-3 font-medium text-gray-700">45</td>
+                                    <td class="text-center py-3 text-gray-500">KG</td>
+                                    <td class="py-3 text-gray-600">Drinks</td>
+                                    <td class="py-3 text-xs text-gray-400">Expiry: 2025-12-31</td>
+                                    <td class="text-right pr-4 py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-green-50 text-green-700 text-xs font-bold border border-green-100 shadow-sm">OK</span></td>
+                                    <td class="text-right pr-4 py-3 space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <button onclick="openModal('adjust')" class="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition" title="Adjust Stock"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                                        <button onclick="openModal('waste')" class="p-1.5 hover:bg-red-100 rounded text-gray-600 hover:text-red-600 transition" title="Log Waste"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                    </td>
+                                </tr>
+
+                                <!-- Row 4: LOW STOCK -->
+                                <tr class="hover:bg-orange-50/30 transition-colors group cursor-pointer" onclick="openModal('view')">
+                                    <td class="p-3 pr-4">
+                                        <div><span class="font-bold text-gray-900">Oat Milk</span></div>
+                                        <div class="text-[12px] text-gray-400 mt-0.5">SKU: DRINK-004 • Batch: B-2024-0318</div>
+                                    </td>
+                                    <td class="text-center py-3 font-medium text-red-600">3</td>
+                                    <td class="text-center py-3 text-gray-500">Cartons</td>
+                                    <td class="py-3 text-gray-600">Drinks</td>
+                                    <td class="py-3 text-xs text-gray-400">Expiry: 2024-03-19</td>
+                                    <td class="text-right pr-4 py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-red-50 text-red-700 text-xs font-bold border border-red-100 shadow-sm">LOW STOCK</span></td>
+                                    <td class="text-right pr-4 py-3 space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <button onclick="openModal('adjust')" class="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition" title="Adjust Stock"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                                        <button onclick="openModal('waste')" class="p-1.5 hover:bg-red-100 rounded text-gray-600 hover:text-red-600 transition" title="Log Waste"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                    </td>
+                                </tr>
+
+                                <!-- Row 5: OK -->
+                                <tr class="hover:bg-orange-50/30 transition-colors group cursor-pointer" onclick="openModal('view')">
+                                    <td class="p-3 pr-4">
+                                        <div><span class="font-bold text-gray-900">Paper Cups (12oz)</span></div>
+                                        <div class="text-[12px] text-gray-400 mt-0.5">SKU: SUPP-005 • Batch: B-2024-0301</div>
+                                    </td>
+                                    <td class="text-center py-3 font-medium text-gray-700">150</td>
+                                    <td class="text-center py-3 text-gray-500">Pcs</td>
+                                    <td class="py-3 text-gray-600">Supplies</td>
+                                    <td class="py-3 text-xs text-gray-400">Expiry: N/A</td>
+                                    <td class="text-right pr-4 py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-green-50 text-green-700 text-xs font-bold border border-green-100 shadow-sm">OK</span></td>
+                                    <td class="text-right pr-4 py-3 space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <button onclick="openModal('adjust')" class="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition" title="Adjust Stock"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                                        <button onclick="openModal('waste')" class="p-1.5 hover:bg-red-100 rounded text-gray-600 hover:text-red-600 transition" title="Log Waste"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                    </td>
+                                </tr>
+
+                            </tbody>
+                        </table>
+                    </div>
+
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- View/Edit Item Modal -->
+    <div id="itemModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-[100]">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden animate-in fade-in zoom-in duration-200">
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b flex justify-between items-center bg-gray-50">
+                <h3 id="modalTitle" class="text-lg font-bold text-gray-900">View Item</h3>
+                <button onclick="closeModal()" class="p-2 hover:bg-gray-100 rounded-full transition"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-6 space-y-4">
+                <!-- Item Info -->
+                <div class="flex items-center gap-4 p-4 bg-gray-50 rounded-xl border">
+                    <img src="https://images.unsplash.com/photo-1587393855524-087f83d95dc9?w=100&h=100&fit=crop" alt="" class="w-16 h-16 rounded-full object-cover border-2 border-orange-50">
+                    <div>
+                        <p id="modalName" class="text-lg font-bold text-gray-900">Fresh Hass Avocados</p>
+                        <p id="modalSKU" class="text-sm text-gray-400">SKU: AVOC-001 • Batch: B-2024-0315</p>
+                    </div>
+                </div>
+
+                <!-- Form Fields -->
+                <form class="space-y-4">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Item Name</label>
+                            <input type="text" value="Fresh Hass Avocados" disabled class="w-full px-3 py-2 border rounded-lg bg-gray-100 text-sm cursor-not-allowed">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">SKU</label>
+                            <input type="text" value="AVOC-001" disabled class="w-full px-3 py-2 border rounded-lg bg-gray-100 text-sm cursor-not-allowed">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Category</label>
+                            <select disabled class="w-full px-3 py-2 border rounded-lg bg-gray-100 text-sm cursor-not-allowed">
+                                <option selected>Produce</option>
+                                <option>Bakery</option>
+                                <option>Drinks</option>
+                                <option>Supplies</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Unit</label>
+                            <input type="text" value="Units" disabled class="w-full px-3 py-2 border rounded-lg bg-gray-100 text-sm cursor-not-allowed">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Current Quantity</label>
+                            <input type="number" value="12" disabled class="w-full px-3 py-2 border rounded-lg bg-gray-100 text-sm cursor-not-allowed">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Minimum Threshold</label>
+                            <input type="number" value="10" disabled class="w-full px-3 py-2 border rounded-lg bg-gray-100 text-sm cursor-not-allowed">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Batch/Lot Number</label>
+                            <input type="text" value="B-2024-0315" disabled class="w-full px-3 py-2 border rounded-lg bg-gray-100 text-sm cursor-not-allowed">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Expiry Date</label>
+                            <input type="date" value="2024-03-18" disabled class="w-full px-3 py-2 border rounded-lg bg-gray-100 text-sm cursor-not-allowed">
+                        </div>
+                    </div>
+
+                </form>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t bg-gray-50 flex justify-end gap-3">
+                <button onclick="closeModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-100 transition">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Stock Adjustment Modal -->
+    <div id="adjustModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-[100]">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden animate-in fade-in zoom-in duration-200">
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b flex justify-between items-center bg-gray-50">
+                <h3 class="text-lg font-bold text-gray-900">Adjust Stock</h3>
+                <button onclick="closeModal()" class="p-2 hover:bg-gray-100 rounded-full transition"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-6 space-y-4">
+                <form class="space-y-4">
+                    <div>
+                        <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Item</label>
+                        <input type="text" value="Fresh Hass Avocados" disabled class="w-full px-3 py-2 border rounded-lg bg-gray-100 text-sm cursor-not-allowed">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Adjustment Type</label>
+                            <select class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm cursor-pointer">
+                                <option value="add">Add Stock (In)</option>
+                                <option value="remove">Remove Stock (Out)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Quantity</label>
+                            <input type="number" placeholder="Enter quantity" class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Reason</label>
+                        <select class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm cursor-pointer">
+                            <option value="receiving">Receiving from Supplier</option>
+                            <option value="spillage">Spillage / Damage</option>
+                            <option value="spoilage">Spoilage / Expiry</option>
+                            <option value="correction">Stock Correction</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Notes (Optional)</label>
+                        <textarea rows="3" placeholder="Add any additional notes..." class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm resize-none"></textarea>
+                    </div>
+
+                </form>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t bg-gray-50 flex justify-end gap-3">
+                <button onclick="closeModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-100 transition">Cancel</button>
+                <button onclick="saveAdjustment()" class="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg text-sm font-bold shadow-md transition">Save Adjustment</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Waste Log Modal -->
+    <div id="wasteModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-[100]">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden animate-in fade-in zoom-in duration-200">
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b flex justify-between items-center bg-gray-50">
+                <h3 class="text-lg font-bold text-gray-900">Log Waste</h3>
+                <button onclick="closeModal()" class="p-2 hover:bg-gray-100 rounded-full transition"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-6 space-y-4">
+                <form class="space-y-4">
+                    <div>
+                        <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Item</label>
+                        <input type="text" value="Fresh Hass Avocados" disabled class="w-full px-3 py-2 border rounded-lg bg-gray-100 text-sm cursor-not-allowed">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Quantity</label>
+                            <input type="number" placeholder="e.g., 2 pcs or 0.5 kg" class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Unit</label>
+                            <select class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm cursor-pointer">
+                                <option value="pcs">Pcs</option>
+                                <option value="kg">KG</option>
+                                <option value="units">Units</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Reason</label>
+                        <select class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm cursor-pointer">
+                            <option value="spoilage">Spoilage / Expiry</option>
+                            <option value="damaged">Damaged during prep</option>
+                            <option value="overstock">Overstock / Old Batch</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+
+                </form>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t bg-gray-50 flex justify-end gap-3">
+                <button onclick="closeModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-100 transition">Cancel</button>
+                <button onclick="saveWaste()" class="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg text-sm font-bold shadow-md transition">Log Waste</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed top-6 right-6 z-[200] hidden animate-in slide-in-from-right duration-300">
+        <div class="bg-white border-l-4 rounded-xl shadow-lg p-4 flex items-center gap-3 min-w-[300px]">
+            <i data-lucide="check-circle" id="toastIcon" class="w-5 h-5 text-green-600"></i>
+            <div>
+                <p id="toastTitle" class="text-sm font-bold text-gray-900">Success</p>
+                <p id="toastMessage" class="text-xs text-gray-400 mt-0.5">Action completed successfully.</p>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        lucide.createIcons();
+
+        // ==================== MODAL FUNCTIONS ====================
+
+        function openModal(type) {
+            const itemModal = document.getElementById('itemModal');
+            const adjustModal = document.getElementById('adjustModal');
+            const wasteModal = document.getElementById('wasteModal');
+
+            if (type === 'view') {
+                itemModal.classList.remove('hidden');
+                itemModal.classList.add('flex');
+            } else if (type === 'adjust') {
+                adjustModal.classList.remove('hidden');
+                adjustModal.classList.add('flex');
+            } else if (type === 'waste') {
+                wasteModal.classList.remove('hidden');
+                wasteModal.classList.add('flex');
+            }
+        }
+
+        function closeModal() {
+            const itemModal = document.getElementById('itemModal');
+            const adjustModal = document.getElementById('adjustModal');
+            const wasteModal = document.getElementById('wasteModal');
+
+            [itemModal, adjustModal, wasteModal].forEach(modal => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            });
+        }
+
+        function saveAdjustment() {
+            showToast('success', 'Stock adjustment saved successfully.');
+            closeModal();
+        }
+
+        function saveWaste() {
+            showToast('success', 'Waste logged successfully.');
+            closeModal();
+        }
+
+        // ==================== TOAST NOTIFICATION ====================
+
+        function showToast(type, message) {
+            const toastEl = document.getElementById('toast');
+            const iconEl = document.getElementById('toastIcon');
+            const titleEl = document.getElementById('toastTitle');
+            const msgEl = document.getElementById('toastMessage');
+
+            if (type === 'success') {
+                toastEl.classList.add('border-l-4', 'border-green-500');
+                iconEl.innerHTML = '<i data-lucide="check-circle" class="w-5 h-5 text-green-600"></i>';
+                titleEl.textContent = 'Success';
+            } else {
+                toastEl.classList.add('border-l-4', 'border-red-500');
+                iconEl.innerHTML = '<i data-lucide="alert-circle" class="w-5 h-5 text-red-600"></i>';
+                titleEl.textContent = 'Error';
+            }
+
+            msgEl.textContent = message;
+            toastEl.classList.remove('hidden');
+
+            setTimeout(() => {
+                toastEl.classList.add('hidden');
+            }, 3000);
+        }
+
+        // ==================== OUTSIDE CLICK TO CLOSE ====================
+
+        window.addEventListener('click', (e) => {
+            if (e.target.classList.contains('bg-black/50')) {
+                closeModal();
+            }
+        });
+    </script>
+</body>
+</html>

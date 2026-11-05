@@ -11,6 +11,12 @@ export const POS_COLLECTIONS = {
   staff: "posStaff",
   dailySummaries: "posDailySummaries",
   invoiceLinks: "posInvoiceLinks",
+  invoices: "invoices",
+  settings: "posSettings",
+  categories: "posCategories",
+  inventory: "posInventory",
+  stockMovements: "posStockMovements",
+  reservations: "posReservations",
 } as const;
 
 export type PosCollectionName =

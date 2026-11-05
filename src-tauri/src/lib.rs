@@ -10,6 +10,8 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let conn = db::open_db(&dir.join("rdzpos.sqlite3"))
@@ -28,21 +30,50 @@ pub fn run() {
             commands::reversals::list_reversals,
             commands::tabs::upsert_tab,
             commands::tabs::list_tabs,
+            commands::tabs::get_tab,
+            commands::tabs::void_tab,
+            commands::tabs::cancel_tab,
             commands::closeouts::create_closeout,
             commands::closeouts::list_closeouts,
+            commands::closeouts::close_day,
             commands::closeouts::server_now_ms,
             commands::catalog::upsert_catalog_item,
             commands::catalog::set_catalog_status,
             commands::catalog::list_catalog,
             commands::staff::upsert_staff,
+            commands::staff::set_staff_pin,
+            commands::staff::apply_staff_roster,
             commands::staff::list_staff,
             commands::staff::verify_pin,
             commands::invoice_links::put_invoice_link,
             commands::invoice_links::get_invoice_link,
+            commands::invoice_links::invoice_sale,
+            commands::invoice_links::next_invoice_sequence,
             commands::outbox::outbox_pending,
             commands::outbox::outbox_mark_synced,
             commands::outbox::outbox_mark_failed,
             commands::outbox::outbox_summary,
+            commands::categories::upsert_category,
+            commands::categories::list_categories,
+            commands::categories::delete_category,
+            commands::inventory::upsert_inventory_item,
+            commands::inventory::list_inventory,
+            commands::inventory::adjust_stock,
+            commands::inventory::list_stock_movements,
+            commands::reservations::upsert_reservation,
+            commands::reservations::list_reservations,
+            commands::settings::save_settings,
+            commands::settings::save_company_profile,
+            commands::settings::cache_company_profile,
+            commands::snapshot::export_snapshot,
+            commands::snapshot::import_snapshot,
+            commands::printing::enqueue_print_job,
+            commands::printing::list_print_jobs,
+            commands::printing::print_claim_next,
+            commands::printing::reprint_print_job,
+            commands::printing::cancel_print_job,
+            commands::printing::get_printer_config,
+            commands::printing::save_printer_config,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

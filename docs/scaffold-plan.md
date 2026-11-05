@@ -1,7 +1,7 @@
 # RDZ POS — Scaffold Plan & Progress Tracker
 
 _Status: APPROVED — execution starting with M1._
-_Last updated: 2026-10-30_
+_Last updated: 2026-10-31_
 _Companion docs: `pos-easy2bill-integration.md` (binding rules), `open-source-tool-stack-map.md` (services context)._
 
 ## Locked decisions (2026-10-30)
@@ -55,10 +55,10 @@ Invoices reuse `counters/invoiceSequences` → `INV{YYYYMMDD}-{####}`, full UI s
       pending-sync badge
 - [x] **M5 — Sync engine**: outbox worker → Firestore emulator, backoff retries,
       idempotency + offline round-trip tests (Vitest)
-- [ ] **M6 — Shell stubs + nav**: catalog, tabs, closeout, reversals, reports, settings
-- [ ] **M7 — Invoice path**: "invoice this sale" → full UI-shaped invoice +
+- [x] **M6 — Shell stubs + nav**: catalog, tabs, closeout, reversals, reports, settings
+- [x] **M7 — Invoice path**: "invoice this sale" → full UI-shaped invoice +
       `posInvoiceLinks` (behind emulator until rules land)
-- [ ] **M8 — Docs & verification**: README, proposed `firestore.rules` snippet for
+- [x] **M8 — Docs & verification**: README, proposed `firestore.rules` snippet for
       Easy2Bill repo (pos* + counters), all tests green
 
 ## Cross-repo dependency (Easy2Bill)
@@ -82,3 +82,11 @@ multi-register UI, Android, restaurant-bot, kitchen display.
 | 2026-10-30 | M3 done | Firebase Auth terminal sign-in + `users/{uid}.companyId` resolution + CompanyInfo.taxes → session; Firestore emulator wiring (`VITE_USE_FIRESTORE_EMULATOR`); posStaff roster sync (offline-safe, PINs never synced — local per terminal, `UNSET_PIN` marker + `pinSet` flag); SessionGate boot (kv restore, staffId never persisted — PIN every launch, silent Firebase re-auth); LoginScreen + StaffGate PIN pad (verify/setup/confirm); dev-mode offline session seeds demo staff (Ana 1234 / Beto 2345); typed invoke wrappers (`lib/tauri.ts`); **33/33 cargo + 15/15 vitest green**, `vite build` green |
 | 2026-10-30 | M4 done | Register flow end-to-end locally: catalog grid (category chips, ES/EN names, touch targets) → ItemDialog (qty, modifiers, note) → cart (qty ±, note edit) → tip quick % (0/10/15/20) → IVU breakdown from session taxes → PaymentDialog (cash tendered/change + quick-cash, card & ATH Móvil record-only notice) → `commitSale` (UUID = idempotency key = Firestore doc id, full stamps, single Rust transaction sale+items+outbox) → pending-sync badge via `outbox_summary`; dev-mode demo catalog seed (8 items); **21/21 vitest green** (commitSale stamps/totals/guards, sync badge offline flip), `vite build` green |
 | 2026-10-30 | M5 done | `drainOutbox → Firestore setDoc` to `companies/{companyId}/{entityType}/{entityId}`, mark synced/failed, nudge from `commitSale`; worker badge status fixed (`synced === 0 && failed > 0 ? "offline"`), `startSyncWorker / stopSyncWorker / isSyncWorkerRunning`, stopped on `endTerminalSession`; emulator files `firebase.json` + `emulator/firestore.rules` + `scripts/emulator-roundtrip.mjs`; emulator launch workaround via `cmd /c` with Java 21 runtime; Firestore emulator round-trip verified on port 8090 because 8080 is occupied by unrelated Python process; **28/28 Vitest + `vite build` green**. Note: `firebase emulators:start` has no `--port`; emulator Java requires JDK 21+ with current firebase-tools v15.34.1. |
+| 2026-10-30 | M7 invoice path done | Rust invoice sequence `INV{YYYYMMDD}-{####}` from SQLite kv, full UI-shaped invoice payload built from sale lines/taxes/totals, `invoice_sale` + `next_invoice_sequence` registered, exactly-once `posInvoiceLinks/{saleId}` with stable outbox idempotency key `posInvoiceLinks:{saleId}` to avoid global UNIQUE collision; TS wrapper `invoiceSale` added/nudged sync; Vitest added for exactly-once invoke path; EN/ES invoice labels added; Reports shows recent sales with invoice buttons, Register shows invoice action after a recorded sale; **36/36 cargo tests + 30/30 Vitest green**, `vite build` green |
+| 2026-10-30 | M5 re-verified | Fresh emulator boot on port 8090 (`demo-rdzpos`) → `scripts/emulator-roundtrip.mjs` **PASS** twice (new doc write + retry reused same doc id, no double-book). Emulator processes stopped, `firebase-check.json`/`emulator-verify.log`/debug logs removed, `git status` clean. No source changes. |
+| 2026-10-30 | M6 done | M6 shell screens implemented and wired: Catalog/Tabs/Closeout/Reversals/Reports/Settings under `src/app/...`; i18n EN/ES keys added for tab/closeout/reversal/report/settings labels; Catalog seeds dev-mode demo items and reads status/price; Tabs/Closeout/Reversals/Reports read typed invoke lists with localized rows and money totals; Settings shows session state, tax rates, language badge, and staff roster; App.tsx routes updated from stubs to real screens; **28/28 Vitest + `vite build` green** (TS unused import issues fixed). |
+| 2026-10-30 | M8 docs done | README documents setup, Rust/TypeScript test commands, Vite build, emulator files, and links to docs; `pos-easy2bill-integration.md` adds proposed production `firestore.rules` pattern for `posSales`, `posInvoiceLinks`, and `counters/invoiceSequences` with company-scoped notes; all verified: **36/36 cargo tests + 30/30 Vitest green**, `vite build` green. No source/product behavior changed. |
+| 2026-10-31 | Tab/table flow | Session/settings got a configurable fixed table count (`1-50`, default `12`); Register screen added Dine-in/Take-out mode controls, available numbered table buttons, active table card, and cart-to-tab sync. Dine-in payment is blocked until an open table is claimed; Take-out requires explicit mode selection before payment; table pay closes the tab as one sale linked to `tabId`. Added `src/lib/register/tabs.ts`, tab unit tests, EN/ES labels, and verified `36/36 Vitest` + `vite build` green. |
+| 2026-10-31 | M6 localization + docs | `tableNumberFromLabel` localized displayed labels to Spanish `Meja {number}` without storing Spanish ids; Register hides table picker for takeout and requires explicit service mode before payment; proposed POS rules updated in `pos-easy2bill-integration.md` for all POS collections including `posTabs`; verified `36/36 cargo`, `36/36 Vitest`, and `vite build` green. |
+| 2026-10-31 | ES localization pass | Spanish i18n strings cleaned: settings table-count labels, staff no-staff copy, dine-in/takeout service-mode copy, and tab/table rows now use Spanish wording while Firestore/tab ids stay English-stable; verified 36/36 Vitest, 36/36 cargo, vite build green. |
+| 2026-10-31 | MESA wording pass | Switched Spanish table UI to action-style `MESA` wording (`Open MESA`, `Claim MESA`, `MESA {number}`, `Cobrar MESA`) and kept stable English tab ids; verified `36/36 Vitest` + `vite build` green. |

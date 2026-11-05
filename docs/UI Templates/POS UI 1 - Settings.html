@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Food Truck POS - RDZ System Settings</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #fcfcfc; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="h-screen overflow-hidden">
+
+    <div class="flex h-full w-full">
+
+        <!-- Left Navigation Bar -->
+        <aside class="w-20 bg-white border-r border-gray-200 flex flex-col items-center py-6 space-y-8 shadow-sm">
+            <div class="mb-4 px-2">
+                <!-- Replace assets/rdz-logo.png with your actual logo file -->
+                <img src="assets/rdz-logo.png" alt="RDZ POS Logo" class="w-10 h-auto object-contain">
+            </div>
+
+            <nav class="flex flex-col space-y-8 text-center">
+                <a href="dashboard.html" title="Dashboard" class="text-gray-400 hover:text-black transition-colors">
+                    <i data-lucide="layout-grid" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Staff Management" class="text-gray-400 hover:text-black transition-colors">
+                    <i data-lucide="users" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Tables" class="text-gray-400 hover:text-black transition-colors">
+                    <i data-lucide="table" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Orders" class="text-gray-400 hover:text-black transition-colors">
+                    <i data-lucide="shopping-cart" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Inventory List" class="text-gray-400 hover:text-black transition-colors">
+                    <i data-lucide="clipboard-list" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Analytics & Reports" class="text-gray-400 hover:text-black transition-colors">
+                    <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+                </a>
+                <a href="settings.html" title="Settings" class="text-orange-500 border-r-2 border-orange-500 pr-1">
+                    <i data-lucide="settings" class="w-6 h-6"></i>
+                </a>
+            </nav>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 flex flex-col overflow-hidden">
+
+            <!-- Header -->
+            <header class="h-20 bg-white border-b border-gray-200 px-4 flex items-center justify-between shrink-0">
+                <div class="flex items-center flex-1 max-w-2xl">
+                    <div class="relative w-full">
+                        <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5"></i>
+                        <input type="text" placeholder="Search settings..." 
+                               class="w-full pl-10 pr-4 py-2 bg-gray-100 border border-transparent rounded-lg focus:bg-white focus:border-orange-300 transition-all outline-none">
+                    </div>
+                </div>
+
+                <!-- Action Items & Cashier Info -->
+                <div class="flex items-center space-x-6 ml-4">
+                    <div class="flex gap-2">
+                        <button class="p-2 text-gray-500 hover:bg-gray-100 rounded-full"><i data-lucide="refresh-cw" class="w-5 h-5"></i></button>
+                        <button class="p-2 text-gray-500 hover:bg-gray-100 rounded-full"><i data-lucide="wifi" class="w-5 h-5"></i></button>
+                    </div>
+
+                    <div class="flex items-center gap-3 bg-white px-4 py-2 border border-gray-100 rounded-xl shadow-sm">
+                        <div class="w-10 h-10 rounded-full overflow-hidden border-2 border-orange-50">
+                            <img src="https://images.unsplash.com/photo-14947901083c9-f16031d676da?w=100&h=100&fit=crop" alt="Cashier Profile" class="w-full h-full object-cover">
+                        </div>
+                        <div class="flex flex-col justify-center">
+                            <span class="text-sm font-bold text-gray-900 leading-none">Elina Gilbert</span>
+                            <span class="text-[10px] text-gray-400 uppercase tracking-wider font-medium mt-0.5">Cashier</span>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Settings Tab Bar -->
+            <div class="bg-white border-b p-3 flex items-center justify-between overflow-x-auto no-scrollbar">
+                <div class="flex space-x-2">
+                    <button data-tab="general" class="tab-btn flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium border transition bg-orange-50 text-orange-700 border-orange-200">
+                        <i data-lucide="settings" class="w-4 h-4"></i> General
+                    </button>
+
+                    <button data-tab="staff" class="tab-btn flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium border transition bg-white text-gray-600 border-gray-200 hover:bg-gray-50">
+                        <i data-lucide="users" class="w-4 h-4"></i> Staff
+                    </button>
+
+                    <button data-tab="tables" class="tab-btn flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium border transition bg-white text-gray-600 border-gray-200 hover:bg-gray-50">
+                        <i data-lucide="table" class="w-4 h-4"></i> Tables
+                    </button>
+
+                    <button data-tab="menu" class="tab-btn flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium border transition bg-white text-gray-600 border-gray-200 hover:bg-gray-50">
+                        <i data-lucide="clipboard-list" class="w-4 h-4"></i> Menu
+                    </button>
+
+                    <button data-tab="payments" class="tab-btn flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium border transition bg-white text-gray-600 border-gray-200 hover:bg-gray-50">
+                        <i data-lucide="credit-card" class="w-4 h-4"></i> Payments
+                    </button>
+
+                    <button data-tab="data" class="tab-btn flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium border transition bg-white text-gray-600 border-gray-200 hover:bg-gray-50">
+                        <i data-lucide="database" class="w-4 h-4"></i> Data
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-3 text-xs text-gray-400 shrink-0">
+                    <i data-lucide="cloud" class="w-4 h-4"></i>
+                    <span>Last saved: <span id="last-saved">—</span></span>
+                </div>
+            </div>
+
+            <!-- Settings Content -->
+            <div class="flex-1 overflow-y-auto p-6 bg-gray-50 custom-scrollbar">
+                <div class="max-w-5xl mx-auto space-y-6">
+
+                    <!-- General Settings -->
+                    <section id="tab-general" class="space-y-6">
+                        <form id="general-form" class="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm space-y-4">
+                            <div class="flex items-center justify-between mb-2">
+                                <h2 class="text-lg font-bold text-gray-900">General Settings</h2>
+                                <span class="text-xs text-gray-400">Business profile and defaults</span>
+                            </div>
+
+                            <div class="grid md:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">Restaurant Name</label>
+                                    <input id="biz-name" type="text" value="RDZ Food Truck"
+                                           class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">Currency</label>
+                                    <select id="biz-currency"
+                                            class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+                                        <option value="USD">USD - US Dollar</option>
+                                        <option value="EUR">EUR - Euro</option>
+                                        <option value="GBP">GBP - British Pound</option>
+                                        <option value="MXN">MXN - Mexican Peso</option>
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">Address</label>
+                                    <input id="biz-address" type="text" placeholder="Street, city, country"
+                                           class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">Phone</label>
+                                    <input id="biz-phone" type="text" placeholder="+1 555 000 0000"
+                                           class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">Email</label>
+                                    <input id="biz-email" type="email" placeholder="contact@rdzpos.com"
+                                           class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">Tax Rate %</label>
+                                    <input id="biz-tax-rate" type="number" min="0" max="30" step="0.01" value="8"
+                                           class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+                                </div>
+
+                                <div class="md:col-span-2">
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">Receipt Footer</label>
+                                    <textarea id="biz-receipt-footer" rows="2" placeholder="Thank you for visiting!"
+                                            class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm"></textarea>
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">Date Format</label>
+                                    <select id="biz-date-format"
+                                            class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+                                        <option value="dd/mm/yyyy">DD/MM/YYYY</option>
+                                        <option value="mm/dd/yyyy">MM/DD/YYYY</option>
+                                        <option value="yyyy-mm-dd">YYYY-MM-DD</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <button type="submit" class="bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md">
+                                Save General Settings
+                            </button>
+                        </form>
+                    </section>
+
+                    <!-- Staff Settings -->
+                    <section id="tab-staff" class="hidden space-y-6">
+                        <div class="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
+                            <div class="flex items-center justify-between mb-4">
+                                <h2 class="text-lg font-bold text-gray-900">Staff & Cashiers</h2>
+                                <button id="add-staff-btn" class="bg-orange-500 text-white px-3 py-1.5 rounded-lg text-sm font-bold hover:bg-orange-600 transition flex items-center gap-2">
+                                    <i data-lucide="plus" class="w-4 h-4"></i> Add Staff
+                                </button>
+                            </div>
+
+                            <form id="staff-form" class="hidden flex flex-wrap gap-3 mb-4 bg-gray-50 p-3 rounded-xl border border-gray-100">
+                                <input id="staff-name" type="text" placeholder="Full name"
+                                       class="flex-1 min-w-[220px] px-3 py-2 bg-white border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+
+                                <select id="staff-role"
+                                        class="min-w-[160px] px-3 py-2 bg-white border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+                                    <option>Cashier</option>
+                                    <option>Manager</option>
+                                    <option>Chef</option>
+                                    <option>Kitchen Staff</option>
+                                </select>
+
+                                <select id="staff-status"
+                                        class="min-w-[140px] px-3 py-2 bg-white border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+                                    <option>Active</option>
+                                    <option>Inactive</option>
+                                </select>
+
+                                <button type="submit" id="staff-submit" class="bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition">
+                                    Add Staff
+                                </button>
+
+                                <button type="button" id="staff-cancel" class="hidden bg-gray-100 text-gray-700 px-4 py-2 rounded-lg font-medium hover:bg-gray-200 transition">
+                                    Cancel
+                                </button>
+                            </form>
+
+                            <div class="overflow-x-auto custom-scrollbar">
+                                <table class="w-full text-sm min-w-[650px]">
+                                    <thead>
+                                        <tr class="text-left text-xs uppercase tracking-wider text-gray-400 border-b border-gray-100">
+                                            <th class="py-3 px-2">Name</th>
+                                            <th class="py-3 px-2">Role</th>
+                                            <th class="py-3 px-2">Status</th>
+                                            <th class="py-3 px-2 text-right">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="staff-body"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Tables Settings -->
+                    <section id="tab-tables" class="hidden space-y-6">
+                        <div class="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
+                            <h2 class="text-lg font-bold text-gray-900 mb-4">Tables & Layout</h2>
+
+                            <div class="grid md:grid-cols-3 gap-4 mb-4">
+                                <div>
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">Total Tables</label>
+                                    <input id="table-total" type="number" min="1" max="200" value="43"
+                                           class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">Max Guests per Table</label>
+                                    <input id="table-max-guests" type="number" min="1" max="50" value="8"
+                                           class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+                                </div>
+
+                                <label class="flex items-center gap-3 mt-6 cursor-pointer select-none">
+                                    <input id="table-auto-assign" type="checkbox" checked class="h-4 w-4 rounded accent-orange-500">
+                                    <span class="text-sm font-medium text-gray-700">Auto assign next available table</span>
+                                </label>
+                            </div>
+
+                            <button id="apply-tables" class="bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md mb-4">
+                                Apply Table Settings
+                            </button>
+
+                            <h3 class="text-xs uppercase tracking-wider text-gray-400 font-bold mb-2">Table Preview</h3>
+                            <div id="table-chips" class="flex flex-wrap gap-2"></div>
+                        </div>
+                    </section>
+
+                    <!-- Menu Settings -->
+                    <section id="tab-menu" class="hidden space-y-6">
+                        <div class="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
+                            <h2 class="text-lg font-bold text-gray-900 mb-4">Menu Categories</h2>
+
+                            <form id="category-form" class="flex gap-3 mb-4">
+                                <input id="category-name" type="text" placeholder="Add category, e.g. Drinks"
+                                       class="flex-1 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+
+                                <button type="submit" class="bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition flex items-center gap-2">
+                                    <i data-lucide="plus" class="w-4 h-4"></i> Add Category
+                                </button>
+                            </form>
+
+                            <ul id="categories-list" class="space-y-2"></ul>
+
+                            <p class="text-xs text-gray-400 mt-4">
+                                Individual products should be managed from the Inventory List screen. This section controls category names used in menu filters.
+                            </p>
+                        </div>
+                    </section>
+
+                    <!-- Payments Settings -->
+                    <section id="tab-payments" class="hidden space-y-6">
+                        <div class="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
+                            <h2 class="text-lg font-bold text-gray-900 mb-4">Payment & Receipts</h2>
+
+                            <div class="grid md:grid-cols-2 gap-3 mb-4">
+                                <label class="flex items-center justify-between bg-gray-50 border border-gray-100 rounded-xl p-3 cursor-pointer select-none">
+                                    <span class="text-sm font-medium text-gray-700">Cash payments</span>
+                                    <input id="pay-cash" type="checkbox" checked class="h-4 w-4 rounded accent-orange-500">
+                                </label>
+
+                                <label class="flex items-center justify-between bg-gray-50 border border-gray-100 rounded-xl p-3 cursor-pointer select-none">
+                                    <span class="text-sm font-medium text-gray-700">Card payments</span>
+                                    <input id="pay-card" type="checkbox" checked class="h-4 w-4 rounded accent-orange-500">
+                                </label>
+
+                                <label class="flex items-center justify-between bg-gray-50 border border-gray-100 rounded-xl p-3 cursor-pointer select-none">
+                                    <span class="text-sm font-medium text-gray-700">Online payments</span>
+                                    <input id="pay-online" type="checkbox" class="h-4 w-4 rounded accent-orange-500">
+                                </label>
+
+                                <label class="flex items-center justify-between bg-gray-50 border border-gray-100 rounded-xl p-3 cursor-pointer select-none">
+                                    <span class="text-sm font-medium text-gray-700">Print receipt</span>
+                                    <input id="pay-print-receipt" type="checkbox" checked class="h-4 w-4 rounded accent-orange-500">
+                                </label>
+
+                                <label class="flex items-center justify-between bg-gray-50 border border-gray-100 rounded-xl p-3 cursor-pointer select-none">
+                                    <span class="text-sm font-medium text-gray-700">Show QR code on receipt</span>
+                                    <input id="pay-qr-code" type="checkbox" class="h-4 w-4 rounded accent-orange-500">
+                                </label>
+
+                                <div>
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">Default Tip %</label>
+                                    <input id="tip-percent" type="number" min="0" max="30" step="1" value="0"
+                                           class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm">
+                                </div>
+                            </div>
+
+                            <button id="payments-save" class="bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md">
+                                Save Payment Settings
+                            </button>
+                        </div>
+                    </section>
+
+                    <!-- Data Settings -->
+                    <section id="tab-data" class="hidden space-y-6">
+                        <div class="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
+                            <h2 class="text-lg font-bold text-gray-900 mb-4">Data, Sync & Backup</h2>
+
+                            <div class="flex items-center gap-3 bg-gray-50 border border-gray-100 rounded-xl p-4 mb-4">
+                                <i data-lucide="cloud" class="w-5 h-5 text-orange-500"></i>
+                                <div>
+                                    <p class="text-sm font-bold text-gray-800">Local prototype storage</p>
+                                    <p class="text-xs text-gray-400">This screen currently saves settings in the browser using localStorage.</p>
+                                </div>
+                            </div>
+
+                            <div class="grid md:grid-cols-3 gap-3">
+                                <button id="export-data" class="bg-white border border-gray-200 text-gray-700 px-4 py-3 rounded-xl font-bold hover:bg-gray-50 transition flex items-center justify-center gap-2">
+                                    <i data-lucide="download" class="w-4 h-4"></i> Export JSON
+                                </button>
+
+                                <label for="import-file" class="bg-white border border-gray-200 text-gray-700 px-4 py-3 rounded-xl font-bold hover:bg-gray-50 transition flex items-center justify-center gap-2 cursor-pointer">
+                                    <i data-lucide="upload" class="w-4 h-4"></i> Import JSON
+                                </label>
+                                <input id="import-file" type="file" accept="application/json" class="hidden">
+
+                                <button id="reset-data" class="bg-red-50 border border-red-100 text-red-600 px-4 py-3 rounded-xl font-bold hover:bg-red-100 transition flex items-center justify-center gap-2">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i> Reset Local Data
+                                </button>
+                            </div>
+
+                            <p class="text-xs text-gray-400 mt-4">
+                                When you connect a backend, replace the localStorage calls with API endpoints for settings, staff, tables, categories, and payment configuration.
+                            </p>
+                        </div>
+                    </section>
+
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const store = {
+            get(key, fallback) {
+                try {
+                    const raw = localStorage.getItem(key);
+                    return raw ? JSON.parse(raw) : fallback;
+                } catch {
+                    return fallback;
+                }
+            },
+            set(key, value) {
+                localStorage.setItem(key, JSON.stringify(value));
+                markSaved();
+            }
+        };
+
+        function esc(str) {
+            return String(str).replace(/[&<>"']/g, (char) => ({
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                '"': "&quot;",
+                "'": "&#39;"
+            })[char]);
+        }
+
+        function toast(message, type = "success") {
+            const el = document.createElement("div");
+            el.className = `fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-medium ${type === "error" ? "bg-red-600 text-white" : "bg-gray-900 text-white"}`;
+            el.textContent = message;
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 2600);
+        }
+
+        const lastSavedEl = document.getElementById("last-saved");
+
+        function markSaved() {
+            if (lastSavedEl) {
+                lastSavedEl.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+            }
+        }
+
+        // Tabs
+        const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
+
+        function activateTab(id) {
+            document.querySelectorAll("[id^='tab-']").forEach(section => section.classList.add("hidden"));
+            const activeSection = document.getElementById(`tab-${id}`);
+            if (!activeSection) return;
+            activeSection.classList.remove("hidden");
+
+            tabButtons.forEach(btn => {
+                const isActive = btn.dataset.tab === id;
+                btn.classList.toggle("bg-orange-50", isActive);
+                btn.classList.toggle("text-orange-700", isActive);
+                btn.classList.toggle("border-orange-200", isActive);
+                btn.classList.toggle("bg-white", !isActive);
+                btn.classList.toggle("text-gray-600", !isActive);
+                btn.classList.toggle("border-gray-200", !isActive);
+            });
+        }
+
+        tabButtons.forEach(btn => {
+            btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+        });
+
+        // General settings
+        const generalForm = document.getElementById("general-form");
+
+        function loadGeneral() {
+            const data = store.get("rdz_general", {
+                name: "RDZ Food Truck",
+                currency: "USD",
+                address: "",
+                phone: "",
+                email: "",
+                taxRate: 8,
+                receiptFooter: "Thank you for visiting!",
+                dateFormat: "dd/mm/yyyy"
+            });
+
+            document.getElementById("biz-name").value = data.name;
+            document.getElementById("biz-currency").value = data.currency;
+            document.getElementById("biz-address").value = data.address;
+            document.getElementById("biz-phone").value = data.phone;
+            document.getElementById("biz-email").value = data.email;
+            document.getElementById("biz-tax-rate").value = data.taxRate;
+            document.getElementById("biz-receipt-footer").value = data.receiptFooter;
+            document.getElementById("biz-date-format").value = data.dateFormat;
+        }
+
+        generalForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+
+            const data = {
+                name: document.getElementById("biz-name").value.trim(),
+                currency: document.getElementById("biz-currency").value,
+                address: document.getElementById("biz-address").value.trim(),
+                phone: document.getElementById("biz-phone").value.trim(),
+                email: document.getElementById("biz-email").value.trim(),
+                taxRate: Number(document.getElementById("biz-tax-rate").value) || 0,
+                receiptFooter: document.getElementById("biz-receipt-footer").value.trim(),
+                dateFormat: document.getElementById("biz-date-format").value
+            };
+
+            store.set("rdz_general", data);
+            toast("General settings saved.");
+        });
+
+        // Staff settings
+        let staff = store.get("rdz_staff", [
+            { id: 1, name: "Elina Gilbert", role: "Cashier", status: "Active" },
+            { id: 2, name: "Marco Diaz", role: "Manager", status: "Active" }
+        ]);
+
+        let editingId = null;
+
+        function initials(name) {
+            return name.trim().split(/\s+/).map(word => word[0]).join("").slice(0, 2).toUpperCase();
+        }
+
+        function staffRow(s) {
+            const statusClass = s.status === "Active" ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500";
+
+            return `
+                <tr class="border-t border-gray-100 hover:bg-gray-50/40">
+                    <td class="py-3 px-2">
+                        <div class="flex items-center gap-3">
+                            <span class="w-8 h-8 rounded-full bg-orange-100 text-orange-700 flex items-center justify-center text-xs font-bold">${esc(initials(s.name))}</span>
+                            <span class="font-medium text-gray-800">${esc(s.name)}</span>
+                        </div>
+                    </td>
+                    <td class="py-3 px-2 text-gray-600">${esc(s.role)}</td>
+                    <td class="py-3 px-2">
+                        <span class="${statusClass} px-2 py-1 rounded-full text-[11px] font-bold">${esc(s.status)}</span>
+                    </td>
+                    <td class="py-3 px-2 text-right">
+                        <div class="flex justify-end gap-2">
+                            <button data-staff-action="edit" data-id="${s.id}" class="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600">
+                                <i data-lucide="pencil" class="w-4 h-4"></i>
+                            </button>
+                            <button data-staff-action="delete" data-id="${s.id}" class="p-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        }
+
+        function renderStaff() {
+            const tbody = document.getElementById("staff-body");
+            tbody.innerHTML = staff.map(staffRow).join("");
+            lucide.createIcons();
+        }
+
+        function clearStaffForm() {
+            editingId = null;
+            document.getElementById("staff-name").value = "";
+            document.getElementById("staff-role").value = "Cashier";
+            document.getElementById("staff-status").value = "Active";
+            document.getElementById("staff-submit").textContent = "Add Staff";
+            document.getElementById("staff-cancel").classList.add("hidden");
+        }
+
+        function showStaffForm() {
+            document.getElementById("staff-form").classList.remove("hidden");
+        }
+
+        function hideStaffForm() {
+            clearStaffForm();
+            document.getElementById("staff-form").classList.add("hidden");
+        }
+
+        document.getElementById("add-staff-btn").addEventListener("click", () => {
+            clearStaffForm();
+            showStaffForm();
+        });
+
+        document.getElementById("staff-cancel").addEventListener("click", hideStaffForm);
+
+        document.getElementById("staff-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+
+            const name = document.getElementById("staff-name").value.trim();
+            if (!name) {
+                toast("Staff name is required.", "error");
+                return;
+            }
+
+            const role = document.getElementById("staff-role").value;
+            const status = document.getElementById("staff-status").value;
+
+            if (editingId) {
+                const index = staff.findIndex(item => item.id === editingId);
+                if (index > -1) {
+                    staff[index] = { id: editingId, name, role, status };
+                }
+                toast("Staff updated.");
+            } else {
+                staff.push({ id: Date.now(), name, role, status });
+                toast("Staff added.");
+            }
+
+            store.set("rdz_staff", staff);
+            renderStaff();
+            hideStaffForm();
+        });
+
+        document.getElementById("staff-body").addEventListener("click", (e) => {
+            const btn = e.target.closest("[data-staff-action]");
+            if (!btn) return;
+
+            const id = Number(btn.dataset.id);
+            const action = btn.dataset.staffAction;
+
+            if (action === "delete") {
+                const selected = staff.find(item => item.id === id);
+                if (!selected) return;
+
+                if (confirm(`Remove ${selected.name}?`)) {
+                    staff = staff.filter(item => item.id !== id);
+                    store.set("rdz_staff", staff);
+                    renderStaff();
+                    toast("Staff removed.");
+                }
+            }
+
+            if (action === "edit") {
+                const selected = staff.find(item => item.id === id);
+                if (!selected) return;
+
+                editingId = id;
+                document.getElementById("staff-name").value = selected.name;
+                document.getElementById("staff-role").value = selected.role;
+                document.getElementById("staff-status").value = selected.status;
+                document.getElementById("staff-submit").textContent = "Update Staff";
+                document.getElementById("staff-cancel").classList.remove("hidden");
+                showStaffForm();
+            }
+        });
+
+        // Tables settings
+        let tableSettings = store.get("rdz_tables", {
+            total: 43,
+            maxGuests: 8,
+            autoAssign: true
+        });
+
+        function loadTables() {
+            document.getElementById("table-total").value = tableSettings.total;
+            document.getElementById("table-max-guests").value = tableSettings.maxGuests;
+            document.getElementById("table-auto-assign").checked = tableSettings.autoAssign;
+        }
+
+        function renderTableChips() {
+            const container = document.getElementById("table-chips");
+            const total = Number(tableSettings.total) || 0;
+
+            if (total <= 0) {
+                container.innerHTML = `<span class="text-xs text-gray-400">No tables configured.</span>`;
+                return;
+            }
+
+            const maxDisplay = Math.min(total, 60);
+            let html = "";
+
+            for (let i = 1; i <= maxDisplay; i++) {
+                html += `
+                    <span class="px-3 py-1 rounded-full bg-white border border-gray-200 text-xs font-medium text-gray-700">
+                        Table #${String(i).padStart(2, "0")}
+                    </span>
+                `;
+            }
+
+            if (total > maxDisplay) {
+                html += `<span class="text-xs text-gray-400">+ ${total - maxDisplay} more</span>`;
+            }
+
+            container.innerHTML = html;
+        }
+
+        document.getElementById("apply-tables").addEventListener("click", () => {
+            tableSettings = {
+                total: Number(document.getElementById("table-total").value) || 1,
+                maxGuests: Number(document.getElementById("table-max-guests").value) || 1,
+                autoAssign: document.getElementById("table-auto-assign").checked
+            };
+
+            store.set("rdz_tables", tableSettings);
+            renderTableChips();
+            toast("Table settings saved.");
+        });
+
+        // Menu categories
+        let categories = store.get("rdz_categories", [
+            { id: 1, name: "All Menu" },
+            { id: 2, name: "Drinks" },
+            { id: 3, name: "Snacks" }
+        ]);
+
+        function categoryRow(c) {
+            return `
+                <li class="flex items-center justify-between bg-white border border-gray-100 rounded-xl px-4 py-3 shadow-sm">
+                    <span class="font-medium text-gray-800">${esc(c.name)}</span>
+                    <button data-category-id="${c.id}" class="p-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </li>
+            `;
+        }
+
+        function renderCategories() {
+            const list = document.getElementById("categories-list");
+            list.innerHTML = categories.map(categoryRow).join("");
+            lucide.createIcons();
+        }
+
+        document.getElementById("category-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+
+            const name = document.getElementById("category-name").value.trim();
+            if (!name) {
+                toast("Category name is required.", "error");
+                return;
+            }
+
+            const exists = categories.some(item => item.name.toLowerCase() === name.toLowerCase());
+            if (exists) {
+                toast("That category already exists.", "error");
+                return;
+            }
+
+            categories.push({ id: Date.now(), name });
+            store.set("rdz_categories", categories);
+            renderCategories();
+            document.getElementById("category-name").value = "";
+            toast("Category added.");
+        });
+
+        document.getElementById("categories-list").addEventListener("click", (e) => {
+            const btn = e.target.closest("[data-category-id]");
+            if (!btn) return;
+
+            const id = Number(btn.dataset.categoryId);
+            const selected = categories.find(item => item.id === id);
+            if (!selected) return;
+
+            if (confirm(`Remove category "${selected.name}"?`)) {
+                categories = categories.filter(item => item.id !== id);
+                store.set("rdz_categories", categories);
+                renderCategories();
+                toast("Category removed.");
+            }
+        });
+
+        // Payments settings
+        let payments = store.get("rdz_payments", {
+            cash: true,
+            card: true,
+            online: false,
+            printReceipt: true,
+            qrCode: false,
+            tipPercent: 0
+        });
+
+        function loadPayments() {
+            document.getElementById("pay-cash").checked = payments.cash;
+            document.getElementById("pay-card").checked = payments.card;
+            document.getElementById("pay-online").checked = payments.online;
+            document.getElementById("pay-print-receipt").checked = payments.printReceipt;
+            document.getElementById("pay-qr-code").checked = payments.qrCode;
+            document.getElementById("tip-percent").value = payments.tipPercent;
+        }
+
+        document.getElementById("payments-save").addEventListener("click", () => {
+            payments = {
+                cash: document.getElementById("pay-cash").checked,
+                card: document.getElementById("pay-card").checked,
+                online: document.getElementById("pay-online").checked,
+                printReceipt: document.getElementById("pay-print-receipt").checked,
+                qrCode: document.getElementById("pay-qr-code").checked,
+                tipPercent: Number(document.getElementById("tip-percent").value) || 0
+            };
+
+            store.set("rdz_payments", payments);
+            toast("Payment settings saved.");
+        });
+
+        // Data / backup
+        function exportData() {
+            const data = {};
+            ["rdz_general", "rdz_staff", "rdz_tables", "rdz_categories", "rdz_payments"].forEach(key => {
+                data[key] = store.get(key, null);
+            });
+
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "rdz-pos-settings.json";
+            a.click();
+            URL.revokeObjectURL(url);
+
+            toast("Settings exported.");
+        }
+
+        document.getElementById("export-data").addEventListener("click", exportData);
+
+        const importFile = document.getElementById("import-file");
+
+        importFile.addEventListener("change", (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+
+            reader.onload = () => {
+                try {
+                    const parsed = JSON.parse(reader.result);
+
+                    Object.entries(parsed).forEach(([key,

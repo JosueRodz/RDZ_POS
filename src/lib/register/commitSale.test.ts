@@ -26,6 +26,7 @@ import { commitSale, refreshSyncStatus } from "./commitSale";
 import { DEFAULT_IVU_RATES } from "@/lib/money";
 import type { CartLine } from "@/lib/types";
 import type { Session } from "@/store/session";
+import { DEFAULT_TABLE_COUNT } from "@/store/session";
 import { useSync } from "@/store/sync";
 
 const session: Session = {
@@ -35,9 +36,11 @@ const session: Session = {
   locationId: "loc-1",
   staffId: "staff-1",
   staffName: "Ana",
+  staffRole: "cashier",
   devMode: true,
   companyName: "Dev Restaurant",
   taxes: DEFAULT_IVU_RATES,
+  tableCount: DEFAULT_TABLE_COUNT,
 };
 
 function line(partial: Partial<CartLine> & { unitPriceCents: number }): CartLine {

@@ -144,7 +144,7 @@ pub fn sale_items_conn(conn: &Connection, sale_id: &str) -> Result<Vec<CartLine>
                 quantity: row.get(4)?,
                 taxable: row.get::<_, i64>(5)? != 0,
                 modifiers: serde_json::from_str(&modifiers_json).unwrap_or_default(),
-                note: row.get(7)?,
+                note: row.get(7)?, fired: false,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -266,7 +266,7 @@ mod tests {
                     name: "Extra cheese".into(),
                     price_cents: 150,
                 }],
-                note: Some("no onion".into()),
+                note: Some("no onion".into()), fired: false,
             }],
             subtotal_cents: 2300,
             taxes: vec![

@@ -1,9 +1,12 @@
 use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use tauri::State;
 
 use crate::db::{now_ms, DbState};
 use crate::models::{StaffRecord, StaffUpsert};
+
+use super::outbox::requeue_conn;
 
 /// Marker for staff synced from the posStaff roster without a local PIN yet.
 /// verify_pin_hash() can never match it (empty hash segment).
@@ -80,6 +83,102 @@ pub fn upsert_staff_conn(conn: &Connection, input: &StaffUpsert) -> Result<Staff
     })
 }
 
+pub fn staff_payload(record: &StaffRecord) -> serde_json::Value {
+    json!({
+        "id": record.id,
+        "name": record.name,
+        "role": record.role,
+        "active": record.active,
+        "updatedAt": now_ms(),
+    })
+}
+
+fn active_managers_excluding(conn: &Connection, id: &str) -> Result<i64, String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM staff WHERE role = 'manager' AND active = 1 AND id <> ?1",
+        params![id],
+        |r| r.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Manager-driven save: updates the local row and enqueues the roster change.
+/// Enforces that at least one active manager remains.
+pub fn save_staff_conn(conn: &Connection, input: &StaffUpsert) -> Result<StaffRecord, String> {
+    let target_id = input.id.clone().unwrap_or_default();
+    if !target_id.is_empty() {
+        let existing: Option<(String, bool)> = conn
+            .query_row(
+                "SELECT role, active FROM staff WHERE id = ?1",
+                params![target_id],
+                |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some((role, active)) = existing {
+            let was_active_manager = role == "manager" && active;
+            let becomes_active_manager = input.role == "manager" && input.active;
+            if was_active_manager
+                && !becomes_active_manager
+                && active_managers_excluding(conn, &target_id)? == 0
+            {
+                return Err("At least one active manager is required".into());
+            }
+        }
+    }
+
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let record = upsert_staff_conn(&tx, input)?;
+    requeue_conn(&tx, "posStaff", &record.id, &staff_payload(&record))?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(record)
+}
+
+/// First-login PIN setup. PINs stay local and never enter the outbox.
+pub fn set_staff_pin_conn(conn: &Connection, staff_id: &str, pin: &str) -> Result<StaffRecord, String> {
+    if pin.len() < 4 {
+        return Err("PIN must be at least 4 digits".into());
+    }
+    if pin.len() > 8 {
+        return Err("PIN must be at most 8 digits".into());
+    }
+    let salt = uuid::Uuid::new_v4().to_string();
+    let pin_hash = hash_pin(pin, &salt);
+    let changed = conn
+        .execute(
+            "UPDATE staff SET pin_hash = ?1, updated_at = ?2 WHERE id = ?3",
+            params![pin_hash, now_ms(), staff_id],
+        )
+        .map_err(|e| e.to_string())?;
+    if changed == 0 {
+        return Err("Staff member not found".into());
+    }
+    conn.query_row(
+        "SELECT id, name, role, active, pin_hash FROM staff WHERE id = ?1",
+        params![staff_id],
+        |row| {
+            Ok(StaffRecord {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                role: row.get(2)?,
+                active: row.get::<_, i64>(3)? != 0,
+                pin_set: row.get::<_, String>(4)? != UNSET_PIN,
+            })
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Roster bootstrap: apply cloud staff locally without echoing to the outbox.
+pub fn apply_staff_roster_conn(conn: &Connection, roster: &[StaffUpsert]) -> Result<usize, String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    for member in roster {
+        upsert_staff_conn(&tx, member)?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(roster.len())
+}
+
 pub fn list_staff_conn(conn: &Connection) -> Result<Vec<StaffRecord>, String> {
     let mut stmt = conn
         .prepare("SELECT id, name, role, active, pin_hash FROM staff ORDER BY name")
@@ -116,7 +215,26 @@ pub fn verify_pin_conn(conn: &Connection, staff_id: &str, pin: &str) -> Result<b
 #[tauri::command]
 pub fn upsert_staff(state: State<'_, DbState>, staff: StaffUpsert) -> Result<StaffRecord, String> {
     let conn = super::lock_conn(&state)?;
-    upsert_staff_conn(&conn, &staff)
+    save_staff_conn(&conn, &staff)
+}
+
+#[tauri::command]
+pub fn set_staff_pin(
+    state: State<'_, DbState>,
+    staff_id: String,
+    pin: String,
+) -> Result<StaffRecord, String> {
+    let conn = super::lock_conn(&state)?;
+    set_staff_pin_conn(&conn, &staff_id, &pin)
+}
+
+#[tauri::command]
+pub fn apply_staff_roster(
+    state: State<'_, DbState>,
+    roster: Vec<StaffUpsert>,
+) -> Result<usize, String> {
+    let conn = super::lock_conn(&state)?;
+    apply_staff_roster_conn(&conn, &roster)
 }
 
 #[tauri::command]
@@ -270,6 +388,89 @@ mod tests {
         )
         .unwrap();
         assert!(!verify_pin_conn(&conn, &staff.id, "1234").unwrap());
+    }
+
+    #[test]
+    fn manager_save_enqueues_but_roster_does_not() {
+        let conn = test_conn();
+        save_staff_conn(
+            &conn,
+            &StaffUpsert {
+                id: Some("s1".into()),
+                name: "Ana".into(),
+                pin: None,
+                role: "manager".into(),
+                active: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(super::super::outbox::pending_conn(&conn, 10).unwrap().len(), 1);
+
+        conn.execute("DELETE FROM outbox", []).unwrap();
+        apply_staff_roster_conn(
+            &conn,
+            &[StaffUpsert {
+                id: Some("s2".into()),
+                name: "Beto".into(),
+                pin: None,
+                role: "cashier".into(),
+                active: true,
+            }],
+        )
+        .unwrap();
+        assert!(super::super::outbox::pending_conn(&conn, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn last_active_manager_cannot_be_demoted_or_deactivated() {
+        let conn = test_conn();
+        save_staff_conn(
+            &conn,
+            &StaffUpsert {
+                id: Some("m1".into()),
+                name: "Ana".into(),
+                pin: None,
+                role: "manager".into(),
+                active: true,
+            },
+        )
+        .unwrap();
+
+        let demote = save_staff_conn(
+            &conn,
+            &StaffUpsert {
+                id: Some("m1".into()),
+                name: "Ana".into(),
+                pin: None,
+                role: "cashier".into(),
+                active: true,
+            },
+        );
+        assert!(demote.is_err());
+
+        let deactivate = save_staff_conn(
+            &conn,
+            &StaffUpsert {
+                id: Some("m1".into()),
+                name: "Ana".into(),
+                pin: None,
+                role: "manager".into(),
+                active: false,
+            },
+        );
+        assert!(deactivate.is_err());
+    }
+
+    #[test]
+    fn set_pin_is_local_only() {
+        let conn = test_conn();
+        let staff = upsert(&conn, "Ana", None);
+        assert!(!staff.pin_set);
+        conn.execute("DELETE FROM outbox", []).unwrap();
+        let updated = set_staff_pin_conn(&conn, &staff.id, "4321").unwrap();
+        assert!(updated.pin_set);
+        assert!(verify_pin_conn(&conn, &staff.id, "4321").unwrap());
+        assert!(super::super::outbox::pending_conn(&conn, 10).unwrap().is_empty());
     }
 
     #[test]

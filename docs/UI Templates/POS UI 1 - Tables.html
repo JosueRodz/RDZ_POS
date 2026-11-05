@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Table Management - RDZ System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #fcfcfc; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+    </style>
+</head>
+<body class="h-screen overflow-hidden">
+
+    <div class="flex h-full w-full">
+
+        <!-- Left Navigation Bar -->
+        <aside class="w-20 bg-white border-r border-gray-200 flex flex-col items-center py-6 space-y-8 shadow-sm">
+            <div class="mb-4 px-2">
+                <img src="C:\Users\josue\Pictures_Local\RDZ_POS_logo_4.png" alt="Logo" class="w-10 h-auto object-contain">
+            </div>
+
+            <nav class="flex flex-col space-y-8 text-center">
+                <a href="#" title="Dashboard" class="text-gray-400 hover:text-black transition-colors">
+                    <i data-lucide="layout-grid" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Staff Management" class="text-gray-400 hover:text-black transition-colors">
+                    <i data-lucide="users" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Tables" class="text-orange-500 border-r-2 border-orange-500 pr-1">
+                    <i data-lucide="table" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Orders" class="text-gray-400 hover:text-black transition-colors">
+                    <i data-lucide="shopping-cart" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Inventory List" class="text-gray-400 hover:text-black transition-colors">
+                    <i data-lucide="clipboard-list" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Analytics & Reports" class="text-gray-400 hover:text-black transition-colors">
+                    <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Settings" class="text-gray-400 hover:text-black transition-colors">
+                    <i data-lucide="settings" class="w-6 h-6"></i>
+                </a>
+            </nav>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 flex flex-col overflow-hidden">
+
+            <!-- Header -->
+            <header class="h-20 bg-white border-b border-gray-200 px-6 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="table" class="w-6 h-6 text-orange-500"></i>
+                    <h1 class="text-xl font-bold text-gray-900">Table Management</h1>
+                </div>
+
+                <div class="flex items-center gap-4">
+                    <!-- Filter Tabs -->
+                    <div class="flex items-center bg-gray-100 border border-gray-200 rounded-lg p-1">
+                        <button class="px-3 py-1.5 text-xs font-bold rounded-md bg-white text-orange-600 shadow-sm">All</button>
+                        <button class="px-3 py-1.5 text-xs font-medium rounded-md text-gray-500 hover:text-gray-800 transition-colors">Occupied</button>
+                        <button class="px-3 py-1.5 text-xs font-medium rounded-md text-gray-500 hover:text-gray-800 transition-colors">Free</button>
+                        <button class="px-3 py-1.5 text-xs font-medium rounded-md text-gray-500 hover:text-gray-800 transition-colors">Reserved</button>
+                    </div>
+
+                    <!-- New Table -->
+                    <button class="bg-orange-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 shadow-md hover:bg-orange-600 transition active:scale-95">
+                        <i data-lucide="plus" class="w-4 h-4"></i> New Table
+                    </button>
+                </div>
+            </header>
+
+            <!-- Stats Bar -->
+            <div class="bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-6 text-sm text-gray-600">
+                    <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-green-500"></span> Free: <b class="text-gray-900">8</b></span>
+                    <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-orange-500"></span> Occupied: <b class="text-gray-900">5</b></span>
+                    <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-blue-500"></span> Reserved: <b class="text-gray-900">2</b></span>
+                </div>
+                <div class="flex items-center gap-1.5 text-xs text-gray-400">
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Last updated: 14:32
+                </div>
+            </div>
+
+            <!-- Two-Column Table Grid -->
+            <div class="flex-1 overflow-y-auto p-6 custom-scrollbar">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-5 max-w-6xl mx-auto items-start">
+
+                    <!-- ===== Card #43 — Occupied ===== -->
+                    <div class="bg-white border border-gray-200 rounded-2xl shadow-sm hover:shadow-md transition-all overflow-hidden">
+                        <!-- Card Header -->
+                        <div class="flex items-center justify-between px-5 pt-4 pb-2">
+                            <div class="flex items-center gap-3">
+                                <span class="text-xl font-extrabold text-gray-900">#43</span>
+                                <span class="bg-orange-100 border border-orange-200 text-orange-700 text-[11px] font-bold px-2.5 py-1 rounded-full">Occupied</span>
+                            </div>
+                            <button class="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md transition-colors">
+                                <i data-lucide="more-vertical" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+
+                        <!-- Meta -->
+                        <div class="px-5 pb-3 space-y-1.5 text-xs text-gray-500">
+                            <p class="flex items-center gap-2"><i data-lucide="users" class="w-4 h-4 text-gray-400"></i> 4 guests</p>
+                            <p class="flex items-center gap-2"><i data-lucide="clock" class="w-4 h-4 text-gray-400"></i> Since 14:30</p>
+                        </div>
+
+                        <!-- Current Order -->
+                        <div class="mx-5 mb-4 bg-gray-50 border border-gray-100 rounded-xl p-4">
+                            <p class="text-[10px] uppercase tracking-wider text-gray-400 font-bold mb-3">Current Order</p>
+                            <div class="space-y-2">
+                                <div class="flex justify-between items-center text-sm">
+                                    <span class="font-medium text-gray-700">1x Signature Burger</span>
+                                    <span class="font-semibold text-gray-800">$12.99</span>
+                                </div>
+                                <div class="flex justify-between items-center text-sm">
+                                    <span class="font-medium text-gray-700">2x Spiced Wings</span>
+                                    <span class="font-semibold text-gray-800">$19.00</span>
+                                </div>
+                                <div class="flex justify-between items-center text-sm">
+                                    <span class="font-medium text-gray-700">1x Iced Latte</span>
+                                    <span class="font-semibold text-gray-800">$4.75</span>
+                                </div>
+                            </div>
+                            <div class="flex justify-between items-center border-t border-gray-200 mt-3 pt-3">
+                                <span class="text-sm font-medium text-gray-500">Total</span>
+                                <span class="text-base font-bold text-green-600">$40.76</span>
+                            </div>
+                        </div>
+
+                        <!-- Cashier Footer -->
+                        <div class="border-t border-gray-100 px-5 py-3 flex items-center gap-2.5">
+                            <img src="https://images.unsplash.com/photo-14947901083c9-f16031d676da?w=100&h=100&fit=crop" alt="Cashier" class="w-8 h-8 rounded-full object-cover border border-gray-200">
+                            <span class="text-sm font-medium text-gray-600">Elina Gilbert</span>
+                        </div>
+                    </div>
+
+                    <!-- ===== Card #44 — Free ===== -->
+                    <div class="bg-white border border-gray-200 rounded-2xl shadow-sm hover:shadow-md transition-all overflow-hidden">
+                        <div class="flex items-center justify-between px-5 pt-4 pb-2">
+                            <div class="flex items-center gap-3">
+                                <span class="text-xl font-extrabold text-gray-900">#44</span>
+                                <span class="bg-green-100 border border-green-200 text-green-700 text-[11px] font-bold px-2.5 py-1 rounded-full">Free</span>
+                            </div>
+                            <button class="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md transition-colors">
+                                <i data-lucide="more-vertical" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+
+                        <div class="px-5 pb-3 text-xs text-gray-500 flex items-center gap-2">
+                            <i data-lucide="users" class="w-4 h-4 text-gray-400"></i> No guests
+                        </div>
+
+                        <!-- Empty State -->
+                        <div class="mx-5 mb-3 border-2 border-dashed border-gray-200 rounded-xl py-8 flex flex-col items-center justify-center gap-2">
+                            <i data-lucide="table" class="w-6 h-6 text-gray-300"></i>
+                            <p class="text-xs font-medium text-gray-400">No active order</p>
+                        </div>
+
+                        <!-- Start New Order -->
+                        <div class="px-5 pb-5">
+                            <button class="w-full bg-green-50 border border-green-200 text-green-700 py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 hover:bg-green-100 transition active:scale-[0.98]">
+                                <i data-lucide="plus-circle" class="w-4 h-4"></i> Start New Order
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- ===== Card #45 — Reserved ===== -->
+                    <div class="bg-white border border-gray-200 rounded-2xl shadow-sm hover:shadow-md transition-all overflow-hidden">
+                        <div class="flex items-center justify-between px-5 pt-4 pb-2">
+                            <div class="flex items-center gap-3">
+                                <span class="text-xl font-extrabold text-gray-900">#45</span>
+                                <span class="bg-blue-100 border border-blue-200 text-blue-700 text-[11px] font-bold px-2.5 py-1 rounded-full">Reserved</span>
+                            </div>
+                            <button class="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md transition-colors">
+                                <i data-lucide="more-vertical" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+
+                        <div class="px-5 pb-3 space-y-1.5 text-xs text-gray-500">
+                            <p class="flex items-center gap-2"><i data-lucide="calendar" class="w-4 h-4 text-gray-400"></i> Reserved for 18:00</p>
+                            <p class="flex items-center gap-2"><i data-lucide="users" class="w-4 h-4 text-gray-400"></i> 6 guests expected</p>
+                        </div>
+
+                        <!-- Reservation Details -->
+                        <div class="mx-5 mb-5 bg-blue-50 border border-blue-100 rounded-xl p-4">
+                            <p class="text-[10px] uppercase tracking-wider text-blue-400 font-bold mb-2">Reservation</p>
+                            <div class="flex items-center gap-2 text-sm text-gray-600">
+                                <i data-lucide="user" class="w-4 h-4 text-blue-400"></i> A. Anderson · Arriving 18:00
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        lucide.createIcons();
+    </script>
+</body>
+</html>

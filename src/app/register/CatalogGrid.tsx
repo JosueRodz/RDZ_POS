@@ -1,11 +1,9 @@
-import { useMemo, useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Plus } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/money";
 import type { CatalogItem, Locale } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 export function localizedItemName(item: CatalogItem, locale: Locale): string {
   return locale === "es" && item.nameEs ? item.nameEs : item.name;
@@ -17,69 +15,35 @@ interface CatalogGridProps {
 }
 
 export function CatalogGrid({ items, onSelect }: CatalogGridProps) {
-  const t = useI18n((s) => s.t);
   const locale = useI18n((s) => s.locale);
-  const [category, setCategory] = useState<string>("all");
-
-  const categories = useMemo(() => {
-    const set = new Set<string>();
-    for (const item of items) {
-      if (item.categoryId) set.add(item.categoryId);
-    }
-    return [...set].sort();
-  }, [items]);
-
-  const visible =
-    category === "all" ? items : items.filter((i) => i.categoryId === category);
 
   return (
-    <div className="flex h-full flex-col gap-3">
-      <div className="flex flex-wrap gap-2">
-        <Badge
-          variant={category === "all" ? "default" : "outline"}
-          className="h-9 cursor-pointer items-center px-3 text-sm"
-          onClick={() => setCategory("all")}
-        >
-          {t("register.all")}
-        </Badge>
-        {categories.map((c) => (
-          <Badge
-            key={c}
-            variant={category === c ? "default" : "outline"}
-            className="h-9 cursor-pointer items-center px-3 text-sm capitalize"
-            onClick={() => setCategory(c)}
-          >
-            {c}
-          </Badge>
-        ))}
+    <ScrollArea className="min-h-0 flex-1 w-full rounded-lg pb-1 pr-3">
+      <div className="grid gap-3 grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3">
+        {items.map((item) => (
+        <div
+        key={item.id}
+        onClick={() => onSelect(item)}
+        className="flex-col flex min-w-0 shrink-1 relative bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm transition transition-all hover:shadow-md p-4 gap-2"
+      >
+      <span className="block truncate font-bold text-gray-800">
+      {localizedItemName(item, locale)}
+      </span>
+      <span className="block truncate text-xs leading-none text-gray-500 mt-2">
+      {item.modifiers.length > 0 ? item.modifiers.map((modifier) => modifier.name).join(" · ") : "—"}
+      </span>
+      <div className="flex justify-between items-center pt-3 border-t border-gray-200">
+      <span className="font-bold text-lg leading-none text-gray-800">
+      {formatMoney(item.priceCents, locale)}
+      </span>
+      <Button className="inline-flex items-center gap-1 rounded-md bg-orange-500 px-3 py-1.5 text-sm font-bold text-white shadow-md active:scale-95 hover:bg-orange-600 transition">
+      <Plus className="w-3.5 h-3.5" />
+      Add
+      </Button>
       </div>
-      <ScrollArea className="flex-1 pr-3">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-          {visible.map((item) => (
-            <Button
-              key={item.id}
-              variant="outline"
-              className={cn(
-                "h-24 flex-col items-start gap-1 p-3 text-left",
-                "hover:border-primary hover:bg-accent",
-              )}
-              onClick={() => onSelect(item)}
-            >
-              <span className="line-clamp-2 text-base font-semibold">
-                {localizedItemName(item, locale)}
-              </span>
-              <span className="text-sm text-muted-foreground">
-                {formatMoney(item.priceCents, locale)}
-              </span>
-              {item.modifiers.length > 0 && (
-                <span className="text-xs text-muted-foreground">
-                  +{t("register.modifiers").toLowerCase()}
-                </span>
-              )}
-            </Button>
-          ))}
-        </div>
-      </ScrollArea>
-    </div>
+      </div>
+      ))}
+      </div>
+    </ScrollArea>
   );
 }

@@ -23,6 +23,8 @@ export interface CartLine {
   taxable: boolean;
   modifiers: CartLineModifier[];
   note?: string;
+  /** Kitchen ticket already fired for this line (tab lifecycle only). */
+  fired?: boolean;
 }
 
 export interface SaleRecord {
@@ -58,11 +60,18 @@ export interface ReversalRecord {
   createdAt: string;
 }
 
+export type TabStatus = "open" | "paid" | "voided" | "cancelled";
+export type TabType = "dine_in" | "takeout";
+
 export interface TabRecord {
   id: string;
   label: string;
   customerName?: string;
-  status: "open" | "paid";
+  tableNumber?: number | null;
+  tabType?: TabType;
+  guestName?: string;
+  guestCount?: number | null;
+  status: TabStatus;
   lines: CartLine[];
   saleId?: string;
   companyId: string;
@@ -109,12 +118,74 @@ export interface CatalogItem {
   modifiers: CatalogModifier[];
 }
 
+export interface Category {
+  id: string;
+  name: string;
+  nameEs?: string;
+  sort: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export const INVENTORY_UNITS = ["pcs", "kg", "g", "L", "mL", "box"] as const;
+export type InventoryUnit = (typeof INVENTORY_UNITS)[number];
+
+export const STOCK_MOVEMENT_KINDS = ["add", "remove", "waste"] as const;
+export type StockMovementKind = (typeof STOCK_MOVEMENT_KINDS)[number];
+
+export interface InventoryItem {
+  id: string;
+  sku?: string | null;
+  name: string;
+  nameEs?: string | null;
+  categoryId?: string | null;
+  unit: InventoryUnit;
+  quantity: number;
+  minThreshold: number;
+  active: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StockMovement {
+  id: string;
+  itemId: string;
+  kind: StockMovementKind;
+  quantity: number;
+  unit: InventoryUnit;
+  reason: string;
+  note?: string | null;
+  staffId?: string | null;
+  createdAt: string;
+}
+
+export const RESERVATION_STATUSES = [
+  "booked",
+  "seated",
+  "cancelled",
+  "no-show",
+] as const;
+export type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
+
+export interface ReservationRecord {
+  id: string;
+  tableNumber: number;
+  guestName: string;
+  partySize: number;
+  reservedAt: string;
+  notes?: string | null;
+  status: ReservationStatus;
+  createdBy?: string | null;
+  updatedBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type StaffRole = "manager" | "cashier";
 
 export interface StaffRecord {
   id: string;
   name: string;
-  pinHash: string;
   role: StaffRole;
   active: boolean;
   pinSet: boolean;
@@ -151,4 +222,27 @@ export interface InvoiceLink {
   terminalId: string;
   locationId: string;
   createdAt: string;
+}
+
+export const PRINT_JOB_KINDS = ["kitchen", "zreport", "test"] as const;
+export type PrintJobKind = (typeof PRINT_JOB_KINDS)[number];
+
+export type PrintJobStatus = "pending" | "sending" | "sent" | "failed" | "canceled";
+
+export interface PrintJob {
+  id: string;
+  kind: PrintJobKind;
+  text: string;
+  status: PrintJobStatus;
+  attempts: number;
+  nextRetryAt?: number | null;
+  lastError?: string | null;
+  refId?: string | null;
+  createdAt: number;
+}
+
+export interface PrinterConfig {
+  host: string;
+  port: number;
+  width: number;
 }

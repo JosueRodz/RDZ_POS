@@ -54,9 +54,9 @@ export function ItemDialog({ item, open, onOpenChange, onAdd }: ItemDialogProps)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="text-xl">
+      <DialogContent className="max-w-md p-5 py-3 rounded-lg bg-white">
+        <DialogHeader className="pb-2">
+          <DialogTitle className="text-lg font-bold text-gray-800">
             {localizedItemName(item, locale)}
           </DialogTitle>
         </DialogHeader>
@@ -70,18 +70,18 @@ export function ItemDialog({ item, open, onOpenChange, onAdd }: ItemDialogProps)
               <Button
                 variant="outline"
                 size="icon"
-                className="h-11 w-11"
+                className="h-11 w-11 rounded-md bg-white border border-gray-200 text-gray-500 hover:bg-gray-100 hover:text-gray-700"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
               >
                 <Minus className="h-4 w-4" />
               </Button>
-              <span className="w-8 text-center text-lg font-semibold">
+              <span className="w-8 text-center text-lg font-semibold text-gray-800">
                 {quantity}
               </span>
               <Button
                 variant="outline"
                 size="icon"
-                className="h-11 w-11"
+                className="h-11 w-11 rounded-md bg-white border border-gray-200 text-gray-500 hover:bg-gray-100 hover:text-gray-700"
                 onClick={() => setQuantity((q) => Math.min(99, q + 1))}
               >
                 <Plus className="h-4 w-4" />
@@ -103,8 +103,12 @@ export function ItemDialog({ item, open, onOpenChange, onAdd }: ItemDialogProps)
                     <Button
                       key={m.id}
                       type="button"
-                      variant={checked ? "default" : "outline"}
-                      className={cn("h-11 justify-between px-3")}
+                      className={cn(
+                        "h-11 justify-between px-3 rounded-lg border transition-colors",
+                        checked
+                          ? "bg-orange-50 border border-orange-200 text-orange-700"
+                          : "bg-white border border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-gray-700",
+                      )}
                       onClick={() =>
                         setSelectedModifiers((prev) =>
                           checked
@@ -140,11 +144,11 @@ export function ItemDialog({ item, open, onOpenChange, onAdd }: ItemDialogProps)
         </div>
 
         <DialogFooter className="gap-2 sm:justify-between">
-          <Button variant="ghost" className="h-12" onClick={() => onOpenChange(false)}>
+          <Button className="py-4 rounded-xl bg-white border border-red-100 text-red-600 text-sm font-semibold whitespace-nowrap hover:bg-red-50 shadow-sm transition active:scale-95" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
           </Button>
           <Button
-            className="h-12 flex-1 text-base sm:max-w-[220px]"
+            className="flex-1 py-4 rounded-xl bg-orange-500 text-white text-sm font-semibold hover:bg-orange-600 shadow-lg transition active:scale-95"
             onClick={() =>
               onAdd({
                 quantity,

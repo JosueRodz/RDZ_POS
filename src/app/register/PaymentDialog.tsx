@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Banknote, CreditCard, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +21,8 @@ interface PaymentDialogProps {
   totalCents: number;
   busy: boolean;
   onConfirm: (paymentType: PaymentType) => Promise<void>;
+  initialPaymentType?: PaymentType;
+  enabledTypes?: PaymentType[];
 }
 
 function parseCents(input: string): number | null {
@@ -43,18 +45,31 @@ export function PaymentDialog({
   totalCents,
   busy,
   onConfirm,
+  initialPaymentType,
+  enabledTypes,
 }: PaymentDialogProps) {
   const t = useI18n((s) => s.t);
   const locale = useI18n((s) => s.locale);
-  const [paymentType, setPaymentType] = useState<PaymentType>("cash");
+  const options = useMemo(
+    () =>
+      enabledTypes
+        ? TYPES.filter(({ type }) => enabledTypes.includes(type))
+        : TYPES,
+    [enabledTypes],
+  );
+  const defaultType =
+    initialPaymentType && options.some((o) => o.type === initialPaymentType)
+      ? initialPaymentType
+      : options[0]?.type ?? "cash";
+  const [paymentType, setPaymentType] = useState<PaymentType>(defaultType);
   const [tendered, setTendered] = useState("");
 
   useEffect(() => {
     if (open) {
-      setPaymentType("cash");
+      setPaymentType(defaultType);
       setTendered("");
     }
-  }, [open]);
+  }, [open, defaultType]);
 
   const tenderedCents = parseCents(tendered);
   const changeCents =
@@ -66,25 +81,29 @@ export function PaymentDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="text-xl">
+      <DialogContent className="max-w-md p-5 py-3 rounded-lg bg-white">
+        <DialogHeader className="pb-2">
+          <DialogTitle className="text-lg font-bold text-gray-800">
             {t("register.payment")} — {formatMoney(totalCents, locale)}
           </DialogTitle>
         </DialogHeader>
 
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-3 gap-2">
-            {TYPES.map(({ type, icon: Icon, labelKey }) => (
+            {options.map(({ type, icon: Icon, labelKey }) => (
               <Button
                 key={type}
-                variant={paymentType === type ? "default" : "outline"}
-                className={cn("h-20 flex-col gap-1")}
+                className={cn(
+                  "flex min-h-0 items-center rounded-lg px-3 py-3 gap-2 border shadow-sm transition transition-colors",
+                  paymentType === type
+                    ? "bg-orange-50 border border-orange-200 text-orange-700"
+                    : "bg-white border border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-gray-700",
+                )}
                 disabled={busy}
                 onClick={() => setPaymentType(type)}
               >
-                <Icon className="h-6 w-6" />
-                {t(labelKey)}
+                <Icon className="h-5 w-5 text-current" />
+                <span className="text-sm font-semibold">{t(labelKey)}</span>
               </Button>
             ))}
           </div>
@@ -149,15 +168,20 @@ export function PaymentDialog({
 
         <DialogFooter className="gap-2 sm:justify-between">
           <Button
-            variant="ghost"
-            className="h-12"
+            className={cn(
+              "py-4 rounded-xl bg-white border border-red-100 text-red-600 text-sm font-semibold whitespace-nowrap shadow-sm transition active:scale-95",
+              busy && "opacity-50",
+            )}
             disabled={busy}
             onClick={() => onOpenChange(false)}
           >
             {t("common.cancel")}
           </Button>
           <Button
-            className="h-12 flex-1 text-base sm:max-w-[220px]"
+            className={cn(
+              "flex-1 py-4 rounded-xl bg-orange-500 text-white text-sm font-semibold hover:bg-orange-600 shadow-lg transition active:scale-95 whitespace-nowrap",
+              !canConfirm && "opacity-60",
+            )}
             disabled={!canConfirm}
             onClick={() => void onConfirm(paymentType)}
           >

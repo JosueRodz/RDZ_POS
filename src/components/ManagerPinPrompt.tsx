@@ -1,0 +1,101 @@
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { PinPad, MIN_PIN_LENGTH } from "@/app/auth/StaffGateScreen";
+import { verifyManagerPin } from "@/lib/auth/manager";
+
+export interface ManagerPinPromptProps {
+  open: boolean;
+  title?: string;
+  description?: string;
+  onOpenChange: (open: boolean) => void;
+  onVerified: () => void;
+}
+
+export function ManagerPinPrompt({
+  open,
+  title = "Manager authorization",
+  description = "Enter a manager PIN to continue.",
+  onOpenChange,
+  onVerified,
+}: ManagerPinPromptProps) {
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  function reset() {
+    setPin("");
+    setError(null);
+    setPending(false);
+  }
+
+  async function submit() {
+    setPending(true);
+    setError(null);
+    try {
+      const ok = await verifyManagerPin(pin);
+      if (!ok) {
+        setError("Wrong manager PIN");
+        setPin("");
+        return;
+      }
+      reset();
+      onVerified();
+    } catch {
+      setError("Could not verify PIN");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) reset();
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3">
+          <div className="flex justify-center gap-2 text-2xl tracking-widest text-gray-500">
+            {Array.from({ length: Math.max(pin.length, MIN_PIN_LENGTH) }).map(
+              (_, index) => (
+                <span key={index}>{index < pin.length ? "*" : "_"}</span>
+              ),
+            )}
+          </div>
+          {error ? (
+            <p className="text-center text-sm font-medium text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <PinPad
+            onDigit={(digit) => {
+              setError(null);
+              setPin((prev) => (prev.length >= 8 ? prev : prev + digit));
+            }}
+            onBackspace={() => setPin((prev) => prev.slice(0, -1))}
+          />
+          <Button
+            className="h-11"
+            disabled={pending || pin.length < MIN_PIN_LENGTH}
+            onClick={() => void submit()}
+          >
+            {pending ? "Verifying." : "Authorize"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -12,6 +12,7 @@ interface CartState {
   ) => void;
   updateQuantity: (lineId: string, quantity: number) => void;
   removeLine: (lineId: string) => void;
+  setLines: (lines: CartLine[]) => void;
   setNote: (lineId: string, note: string) => void;
   setTipCents: (tipCents: number) => void;
   clear: () => void;
@@ -51,6 +52,7 @@ export const useCart = create<CartState>((set) => ({
     })),
   removeLine: (lineId) =>
     set((state) => ({ lines: state.lines.filter((l) => l.id !== lineId) })),
+  setLines: (lines) => set({ lines }),
   setNote: (lineId, note) =>
     set((state) => ({
       lines: state.lines.map((l) => (l.id === lineId ? { ...l, note } : l)),

@@ -5,10 +5,11 @@ import {
   fetchUserProfile,
 } from "@/lib/firebase/profile";
 import { DEFAULT_IVU_RATES, type TaxRate } from "@/lib/money";
+import { cacheCloudCompanyProfile, loadSettings } from "@/lib/settings/persist";
 import { stopSyncWorker } from "@/lib/sync/worker";
 import { pos } from "@/lib/tauri";
 import type { StaffRole } from "@/lib/types";
-import { useSession, type Session } from "@/store/session";
+import { useSession, type Session, DEFAULT_TABLE_COUNT, MIN_TABLE_COUNT, MAX_TABLE_COUNT, TABLE_COUNT_KEY } from "@/store/session";
 
 const KV = {
   companyId: "companyId",
@@ -18,7 +19,32 @@ const KV = {
   devMode: "devMode",
   companyName: "companyName",
   taxes: "taxes",
+  tableCount: "tableCount",
 } as const;
+
+function parseTableCount(value: string | null): number {
+  return clampTableCount(Number(value));
+}
+
+function clampTableCount(value: unknown): number {
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? Number(value.trim())
+        : Number.NaN;
+  if (!Number.isFinite(parsed)) return DEFAULT_TABLE_COUNT;
+  const integer = Math.trunc(parsed);
+  if (integer < MIN_TABLE_COUNT) return MIN_TABLE_COUNT;
+  if (integer > MAX_TABLE_COUNT) return MAX_TABLE_COUNT;
+  return integer;
+}
+
+export async function persistTableCount(value: unknown): Promise<void> {
+  const tableCount = clampTableCount(value);
+  await pos.kvSet(TABLE_COUNT_KEY, String(tableCount));
+  useSession.getState().setTableCount(tableCount);
+}
 
 export class NoCompanyError extends Error {
   constructor() {
@@ -51,6 +77,7 @@ async function persistSession(session: Session): Promise<void> {
   await pos.kvSet(KV.userId, session.userId);
   await pos.kvSet(KV.devMode, session.devMode ? "1" : "0");
   await pos.kvSet(KV.taxes, JSON.stringify(session.taxes));
+  await pos.kvSet(KV.tableCount, String(session.tableCount));
   if (session.companyName) await pos.kvSet(KV.companyName, session.companyName);
 }
 
@@ -67,13 +94,17 @@ export async function startTerminalSession(uid: string): Promise<Session> {
     locationId,
     staffId: null,
     staffName: null,
+    staffRole: null,
     devMode: false,
     companyName: company?.name ?? null,
     taxes: company?.taxes?.length ? company.taxes : DEFAULT_IVU_RATES,
+    tableCount: DEFAULT_TABLE_COUNT,
   };
   await persistSession(session);
   await syncRoster(session.companyId);
   useSession.getState().setSession(session);
+  await loadSettings();
+  if (company) await cacheCloudCompanyProfile(company.name, company.taxes);
   return session;
 }
 
@@ -88,33 +119,38 @@ export async function startDevSession(): Promise<Session> {
     locationId,
     staffId: null,
     staffName: null,
+    staffRole: null,
     devMode: true,
     companyName: "Dev Restaurant",
     taxes: DEFAULT_IVU_RATES,
+    tableCount: DEFAULT_TABLE_COUNT,
   };
   await persistSession(session);
   await seedDevStaff();
   useSession.getState().setSession(session);
+  await loadSettings();
   return session;
 }
 
 async function seedDevStaff(): Promise<void> {
   const existing = await pos.listStaff();
   if (existing.length > 0) return;
-  await pos.upsertStaff({
-    id: "dev-manager",
-    name: "Ana (Manager)",
-    pin: "1234",
-    role: "manager",
-    active: true,
-  });
-  await pos.upsertStaff({
-    id: "dev-cashier",
-    name: "Beto",
-    pin: "2345",
-    role: "cashier",
-    active: true,
-  });
+  await pos.applyStaffRoster([
+    {
+      id: "dev-manager",
+      name: "Ana (Manager)",
+      pin: "1234",
+      role: "manager",
+      active: true,
+    },
+    {
+      id: "dev-cashier",
+      name: "Beto",
+      pin: "2345",
+      role: "cashier",
+      active: true,
+    },
+  ]);
 }
 
 /** Pull posStaff roster into SQLite. PINs are never synced — they are local
@@ -122,15 +158,15 @@ async function seedDevStaff(): Promise<void> {
 export async function syncRoster(companyId: string): Promise<number> {
   try {
     const roster = await fetchStaffRoster(companyId);
-    for (const member of roster) {
-      await pos.upsertStaff({
+    await pos.applyStaffRoster(
+      roster.map((member) => ({
         id: member.id,
         name: member.name,
         pin: null,
         role: (member.role === "manager" ? "manager" : "cashier") as StaffRole,
         active: member.active,
-      });
-    }
+      })),
+    );
     return roster.length;
   } catch {
     return 0;
@@ -140,7 +176,7 @@ export async function syncRoster(companyId: string): Promise<number> {
 /** Rebuild the session from kv on app start. staffId is never persisted —
  * every launch requires a fresh PIN entry on the register. */
 export async function restoreSession(): Promise<Session | null> {
-  const [companyId, userId, terminalId, locationId, devMode, companyName, taxesJson] =
+  const [companyId, userId, terminalId, locationId, devMode, companyName, taxesJson, tableCountValue] =
     await Promise.all([
       pos.kvGet(KV.companyId),
       pos.kvGet(KV.userId),
@@ -149,6 +185,7 @@ export async function restoreSession(): Promise<Session | null> {
       pos.kvGet(KV.devMode),
       pos.kvGet(KV.companyName),
       pos.kvGet(KV.taxes),
+      pos.kvGet(TABLE_COUNT_KEY),
     ]);
   if (!companyId || !userId || !terminalId || !locationId) return null;
 
@@ -169,11 +206,14 @@ export async function restoreSession(): Promise<Session | null> {
     locationId,
     staffId: null,
     staffName: null,
+    staffRole: null,
     devMode: devMode === "1",
-    companyName,
-    taxes,
-  };
+      companyName,
+      taxes,
+      tableCount: parseTableCount(tableCountValue),
+    };
   useSession.getState().setSession(session);
+  await loadSettings();
   return session;
 }
 
@@ -190,6 +230,7 @@ export async function endTerminalSession(): Promise<void> {
     pos.kvDelete(KV.devMode),
     pos.kvDelete(KV.companyName),
     pos.kvDelete(KV.taxes),
+    pos.kvDelete(KV.tableCount),
   ]);
   useSession.getState().clearSession();
 }

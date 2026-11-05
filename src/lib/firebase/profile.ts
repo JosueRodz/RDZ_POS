@@ -7,7 +7,7 @@ import {
   getFirestore,
   type Firestore,
 } from "firebase/firestore";
-import { getFirebaseApp } from "./config";
+import { getFirebaseApp, getConnectorConfig } from "./config";
 import { COMPANIES_COLLECTION, POS_COLLECTIONS } from "./paths";
 
 let db: Firestore | null = null;
@@ -17,12 +17,22 @@ export function getDb(): Firestore | null {
   if (!app) return null;
   if (!db) {
     db = getFirestore(app);
-    if (import.meta.env.VITE_USE_FIRESTORE_EMULATOR === "true") {
-      const hostPort =
+    const connector = getConnectorConfig();
+    // A saved connector decides the target; without one, fall back to the
+    // dev-env flag so `npm run emulator` workflows keep working.
+    const useEmulator = connector
+      ? connector.environment === "emulator"
+      : import.meta.env.VITE_USE_FIRESTORE_EMULATOR === "true";
+    if (useEmulator) {
+      const fallbackHostPort =
         (import.meta.env.VITE_FIRESTORE_EMULATOR_HOST as string | undefined) ??
         "127.0.0.1:8080";
-      const [host, portStr] = hostPort.split(":");
-      connectFirestoreEmulator(db, host, portStr ? parseInt(portStr, 10) : 8080);
+      const [host, portStr] = fallbackHostPort.split(":");
+      connectFirestoreEmulator(
+        db,
+        connector?.emulatorHost ?? host,
+        connector?.emulatorPort ?? (portStr ? parseInt(portStr, 10) : 8080),
+      );
     }
   }
   return db;

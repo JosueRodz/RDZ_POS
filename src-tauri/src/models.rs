@@ -23,6 +23,10 @@ pub struct CartLine {
     pub modifiers: Vec<CartLineModifier>,
     #[serde(default)]
     pub note: Option<String>,
+    /// Kitchen ticket already fired for this line (tab lifecycle only; never
+    /// synced to Firestore).
+    #[serde(default)]
+    pub fired: bool,
 }
 
 impl CartLine {
@@ -86,6 +90,14 @@ pub struct TabRecord {
     pub label: String,
     #[serde(default)]
     pub customer_name: Option<String>,
+    #[serde(default)]
+    pub table_number: Option<i64>,
+    #[serde(default = "default_tab_type")]
+    pub tab_type: String,
+    #[serde(default)]
+    pub guest_name: Option<String>,
+    #[serde(default)]
+    pub guest_count: Option<i64>,
     pub status: String,
     #[serde(default)]
     pub lines: Vec<CartLine>,
@@ -190,6 +202,86 @@ pub struct InvoiceLink {
     pub terminal_id: String,
     pub location_id: String,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Category {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub name_es: Option<String>,
+    #[serde(default)]
+    pub sort: i64,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryItem {
+    pub id: String,
+    #[serde(default)]
+    pub sku: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub name_es: Option<String>,
+    #[serde(default)]
+    pub category_id: Option<String>,
+    pub unit: String,
+    #[serde(default)]
+    pub quantity: f64,
+    #[serde(default)]
+    pub min_threshold: f64,
+    #[serde(default = "default_true")]
+    pub active: bool,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StockMovement {
+    pub id: String,
+    pub item_id: String,
+    pub kind: String,
+    pub quantity: f64,
+    pub unit: String,
+    pub reason: String,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub staff_id: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReservationRecord {
+    pub id: String,
+    pub table_number: i64,
+    pub guest_name: String,
+    pub party_size: i64,
+    pub reserved_at: String,
+    #[serde(default)]
+    pub notes: Option<String>,
+    pub status: String,
+    #[serde(default)]
+    pub created_by: Option<String>,
+    #[serde(default)]
+    pub updated_by: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+fn default_tab_type() -> String {
+    "dine_in".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

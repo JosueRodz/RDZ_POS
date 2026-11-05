@@ -3,8 +3,11 @@ use serde_json::json;
 use tauri::State;
 
 use crate::db::DbState;
-use crate::models::CloseoutRecord;
+use crate::models::{CloseoutRecord, InvoiceLink};
 
+use super::invoice_links::{
+    insert_invoice_link_conn, invoice_date_key, next_invoice_seq_conn,
+};
 use super::outbox::enqueue_conn;
 use super::sales::cents_to_decimal;
 
@@ -122,6 +125,141 @@ pub fn server_now_ms() -> i64 {
     crate::db::now_ms()
 }
 
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseDayInput {
+    pub closeout: CloseoutRecord,
+    #[serde(default)]
+    pub invoice: Option<serde_json::Value>,
+    #[serde(default)]
+    pub sale_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseDayResult {
+    pub closeout_id: String,
+    pub invoice_id: Option<String>,
+}
+
+/// Transactional day close: blocks on open tabs, appends the closeout, and on
+/// the first close of a terminal/day posts one Daily Summary Invoice plus a
+/// posInvoiceLinks row per sale. Re-closes append audit records only; a retried
+/// close with the same ids is a no-op (integration doc §4).
+pub fn close_day_conn(conn: &Connection, input: &CloseDayInput) -> Result<CloseDayResult, String> {
+    let record = &input.closeout;
+    let open_tabs: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM tabs
+             WHERE status = 'open' AND company_id = ?1 AND terminal_id = ?2 AND location_id = ?3",
+            params![record.company_id, record.terminal_id, record.location_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if open_tabs > 0 {
+        return Err(format!(
+            "{open_tabs} open tab(s) must be paid, voided, or discarded before closing the day"
+        ));
+    }
+
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+
+    let exists: bool = tx
+        .query_row(
+            "SELECT 1 FROM closeouts WHERE id = ?1",
+            params![record.id],
+            |_| Ok(true),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .unwrap_or(false);
+    if !exists {
+        let totals_json =
+            serde_json::to_string(&record.totals_by_payment).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO closeouts
+               (id, business_date, cash_count_cents, totals_json, sales_count, reversals_count,
+                company_id, user_id, staff_id, terminal_id, location_id, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            params![
+                record.id,
+                record.business_date,
+                record.cash_count_cents,
+                totals_json,
+                record.sales_count,
+                record.reversals_count,
+                record.company_id,
+                record.user_id,
+                record.staff_id,
+                record.terminal_id,
+                record.location_id,
+                record.created_at,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        enqueue_conn(
+            &tx,
+            "posCloseouts",
+            &record.id,
+            &record.id,
+            &closeout_payload(record),
+        )?;
+    }
+
+    let mut invoice_id: Option<String> = None;
+    if let Some(mut draft) = input.invoice.clone() {
+        if !input.sale_ids.is_empty() {
+            let placeholders = vec!["?"; input.sale_ids.len()].join(",");
+            let linked: i64 = tx
+                .query_row(
+                    &format!(
+                        "SELECT COUNT(*) FROM invoice_links WHERE sale_id IN ({placeholders})"
+                    ),
+                    rusqlite::params_from_iter(input.sale_ids.iter()),
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            if linked == 0 {
+                let date_key = invoice_date_key(&record.business_date);
+                let seq = next_invoice_seq_conn(&tx, &date_key)?;
+                let id = format!("INV{}-{:04}", date_key, seq);
+                draft["id"] = json!(id);
+                draft["closeoutId"] = json!(record.id);
+                draft["saleIds"] = json!(input.sale_ids);
+                enqueue_conn(&tx, "invoices", &id, &id, &draft)?;
+                for sale_id in &input.sale_ids {
+                    let link = InvoiceLink {
+                        sale_id: sale_id.clone(),
+                        invoice_id: id.clone(),
+                        company_id: record.company_id.clone(),
+                        user_id: record.user_id.clone(),
+                        terminal_id: record.terminal_id.clone(),
+                        location_id: record.location_id.clone(),
+                        created_at: record.created_at.clone(),
+                    };
+                    insert_invoice_link_conn(&tx, &link)?;
+                }
+                invoice_id = Some(id);
+            }
+        }
+    }
+
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(CloseDayResult {
+        closeout_id: record.id.clone(),
+        invoice_id,
+    })
+}
+
+#[tauri::command]
+pub fn close_day(
+    state: State<'_, DbState>,
+    input: CloseDayInput,
+) -> Result<CloseDayResult, String> {
+    let conn = super::lock_conn(&state)?;
+    close_day_conn(&conn, &input)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,5 +314,95 @@ mod tests {
         assert_eq!(payload["cashCount"].as_f64().unwrap(), 450.0);
         assert_eq!(payload["totalsByPayment"]["cash"].as_f64().unwrap(), 200.0);
         assert_eq!(payload["businessDate"], "2026-10-30");
+    }
+
+    fn insert_open_tab(conn: &Connection, id: &str) {
+        conn.execute(
+            "INSERT INTO tabs
+               (id, label, status, company_id, user_id, staff_id, terminal_id, location_id, opened_at)
+             VALUES (?1, 'Table 2', 'open', 'comp-1', 'user-1', 'mgr-1', 'term-1', 'loc-1', '2026-10-30T10:00:00.000Z')",
+            params![id],
+        )
+        .unwrap();
+    }
+
+    fn close_input(id: &str, sale_ids: Vec<String>) -> CloseDayInput {
+        CloseDayInput {
+            closeout: test_closeout(id),
+            invoice: Some(json!({ "type": "daily-summary", "lines": [] })),
+            sale_ids,
+        }
+    }
+
+    #[test]
+    fn close_day_blocks_while_tabs_are_open() {
+        let conn = test_conn();
+        insert_open_tab(&conn, "tab-open");
+        let blocked = close_day_conn(
+            &conn,
+            &close_input("close-1", vec!["sale-1".into()]),
+        );
+        assert!(blocked.is_err());
+        assert!(blocked.unwrap_err().contains("open tab"));
+
+        conn.execute("UPDATE tabs SET status = 'paid' WHERE id = 'tab-open'", [])
+            .unwrap();
+        let result = close_day_conn(&conn, &close_input("close-1", vec!["sale-1".into()]))
+            .unwrap();
+        assert_eq!(result.invoice_id.as_deref(), Some("INV20261030-0001"));
+    }
+
+    #[test]
+    fn close_day_posts_invoice_once_and_links_every_sale() {
+        let conn = test_conn();
+        let first =
+            close_day_conn(&conn, &close_input("close-1", vec!["s1".into(), "s2".into()])).unwrap();
+        assert_eq!(first.invoice_id.as_deref(), Some("INV20261030-0001"));
+
+        let links: i64 = conn
+            .query_row("SELECT COUNT(*) FROM invoice_links", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(links, 2);
+        let invoice_out: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM outbox WHERE entity_type = 'invoices'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(invoice_out, 1);
+        let link_out: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM outbox WHERE entity_type = 'posInvoiceLinks'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(link_out, 2);
+
+        // re-close the same day: new closeout, no second invoice
+        let second =
+            close_day_conn(&conn, &close_input("close-2", vec!["s1".into(), "s2".into()])).unwrap();
+        assert!(second.invoice_id.is_none());
+        let closeouts: i64 = conn
+            .query_row("SELECT COUNT(*) FROM closeouts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(closeouts, 2);
+    }
+
+    #[test]
+    fn close_day_retry_is_idempotent_and_empty_days_skip_invoice() {
+        let conn = test_conn();
+        let input = close_input("close-1", vec!["s1".into()]);
+        close_day_conn(&conn, &input).unwrap();
+        let retry = close_day_conn(&conn, &input).unwrap();
+        assert!(retry.invoice_id.is_none());
+        let closeouts: i64 = conn
+            .query_row("SELECT COUNT(*) FROM closeouts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(closeouts, 1);
+
+        let empty = close_day_conn(&conn, &close_input("close-2", vec![])).unwrap();
+        assert!(empty.invoice_id.is_none());
     }
 }

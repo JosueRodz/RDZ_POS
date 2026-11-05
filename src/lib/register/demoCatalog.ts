@@ -1,5 +1,5 @@
 import { pos } from "@/lib/tauri";
-import type { CatalogItem } from "@/lib/types";
+import type { CatalogItem, InventoryItem } from "@/lib/types";
 
 export const DEMO_CATALOG: CatalogItem[] = [
   {
@@ -103,5 +103,71 @@ export async function seedDemoCatalogIfEmpty(): Promise<void> {
   if (existing.length > 0) return;
   for (const item of DEMO_CATALOG) {
     await pos.upsertCatalogItem(item);
+  }
+}
+
+export const DEMO_INVENTORY: Omit<InventoryItem, "createdAt" | "updatedAt">[] = [
+  {
+    id: "inv-beans",
+    sku: "BEAN-001",
+    name: "Coffee beans",
+    nameEs: "Granos de café",
+    categoryId: "drinks",
+    unit: "kg",
+    quantity: 4.2,
+    minThreshold: 1,
+    active: true,
+  },
+  {
+    id: "inv-milk",
+    sku: "MILK-1L",
+    name: "Milk",
+    nameEs: "Leche",
+    categoryId: "drinks",
+    unit: "L",
+    quantity: 6,
+    minThreshold: 8,
+    active: true,
+  },
+  {
+    id: "inv-flour",
+    sku: "FLR-25",
+    name: "Wheat flour",
+    nameEs: "Harina de trigo",
+    categoryId: "mains",
+    unit: "kg",
+    quantity: 18,
+    minThreshold: 5,
+    active: true,
+  },
+  {
+    id: "inv-cheese",
+    sku: "CHS-BOX",
+    name: "Mozzarella blocks",
+    categoryId: "mains",
+    unit: "box",
+    quantity: 2,
+    minThreshold: 3,
+    active: true,
+  },
+  {
+    id: "inv-avocado",
+    sku: "AVOC-001",
+    name: "Hass avocados",
+    categoryId: "starters",
+    unit: "pcs",
+    quantity: -3,
+    minThreshold: 10,
+    active: true,
+  },
+];
+
+/** Dev-mode convenience: seed a demo stock list the first time the Inventory
+ * screen opens with an empty local inventory. */
+export async function seedDemoInventoryIfEmpty(): Promise<void> {
+  const existing = await pos.listInventory(false);
+  if (existing.length > 0) return;
+  for (const item of DEMO_INVENTORY) {
+    await pos.upsertInventoryItem({ ...item, createdAt: 0, updatedAt: 0 });
   }
 }

@@ -37,7 +37,14 @@ pub fn create_reversal_conn(conn: &Connection, record: &ReversalRecord) -> Resul
     }
 
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    tx.execute(
+    insert_reversal_conn(&tx, record)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// Insert + enqueue one reversal inside the caller's transaction so tab voids
+/// stay atomic with the status change.
+pub fn insert_reversal_conn(conn: &Connection, record: &ReversalRecord) -> Result<(), String> {
+    conn.execute(
         "INSERT INTO reversals
            (id, sale_id, type, reason, amount_cents,
             company_id, user_id, staff_id, terminal_id, location_id, created_at)
@@ -57,8 +64,7 @@ pub fn create_reversal_conn(conn: &Connection, record: &ReversalRecord) -> Resul
         ],
     )
     .map_err(|e| e.to_string())?;
-    enqueue_conn(&tx, "posReversals", &record.id, &record.id, &reversal_payload(record))?;
-    tx.commit().map_err(|e| e.to_string())
+    enqueue_conn(conn, "posReversals", &record.id, &record.id, &reversal_payload(record))
 }
 
 fn reversal_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ReversalRecord> {
@@ -167,7 +173,7 @@ mod tests {
                 quantity: 1,
                 taxable: true,
                 modifiers: vec![],
-                note: None,
+                note: None, fired: false,
             }],
             subtotal_cents: 1000,
             taxes: vec![TaxLine { name: "IVU Estatal".into(), percentage: 10.5, amount_cents: 105 }],

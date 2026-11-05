@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Login - RDZ System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #fcfcfc; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+    </style>
+</head>
+<body class="h-screen overflow-hidden">
+
+    <div class="flex h-full w-full">
+        
+        <!-- Left Navigation Bar (exact template) -->
+        <aside class="w-20 bg-white border-r border-gray-200 flex flex-col items-center py-6 space-y-8 shadow-sm z-50">
+            <div class="mb-4 px-2">
+                <div class="w-10 h-10 bg-orange-500 rounded-lg flex items-center justify-center text-white font-bold text-sm shadow-md">
+                    <i data-lucide="cloud" class="w-6 h-6"></i> RDZ
+                </div>
+            </div>
+
+            <nav class="flex flex-col space-y-8 text-center">
+                <!-- Login Page - No Navigation Links (only accessible after login) -->
+                <a href="#" title="Dashboard" id="nav-dashboard" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="layout-grid" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Staff Management" id="nav-staff" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="users" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Tables" id="nav-tables" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="table" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Orders" id="nav-orders" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="shopping-cart" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Inventory List" id="nav-inventory" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="clipboard-list" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Analytics & Reports" id="nav-analytics" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Settings" id="nav-settings" class="hidden text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="settings" class="w-6 h-6"></i>
+                </a>
+            </nav>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 flex flex-col overflow-hidden">
+            
+            <!-- Top Header Bar (exact template) - Hidden on Login Page until logged in -->
+            <header id="topHeader" class="h-20 bg-white border-b border-gray-200 px-4 flex items-center justify-between shrink-0 hidden">
+                <div class="flex items-center flex-1 max-w-2xl">
+                    <input type="text" placeholder="Search..." 
+                           class="w-full pl-10 pr-4 py-2 bg-gray-100 border rounded-lg focus:bg-white focus:border-orange-300 transition-all outline-none">
+                </div>
+
+                <div class="flex items-center space-x-6 ml-4">
+                    <button class="p-2 text-gray-500 hover:bg-gray-100 rounded-full"><i data-lucide="refresh-cw" class="w-5 h-5"></i></button>
+                    <div class="flex items-center gap-3 bg-white px-4 py-2 border border-gray-100 rounded-xl shadow-sm">
+                        <img src="C:\Users\josue\Pictures_Local\avatar.webp" alt="" class="w-10 h-10 rounded-full object-cover">
+                        <div class="flex flex-col"><span class="text-sm font-bold leading-none">Elina Gilbert</span><span class="text-[10px] text-gray-400 uppercase mt-0.5">CASHIER</span></div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Login Content Area -->
+            <div id="loginContent" class="flex-1 overflow-hidden flex items-center justify-center bg-gradient-to-br from-orange-50 to-white p-6">
+                
+                <!-- Login Card -->
+                <div class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden animate-in fade-in zoom-in duration-300">
+                    
+                    <!-- Login Header -->
+                    <div class="px-8 py-6 border-b border-gray-100 text-center bg-orange-50/30">
+                        <h1 class="text-2xl font-bold text-gray-900 mb-2">Welcome Back</h1>
+                        <p class="text-sm text-gray-400">Sign in to continue to RDZ System</p>
+                    </div>
+
+                    <!-- Login Form -->
+                    <form id="loginForm" class="p-8 space-y-5">
+                        
+                        <!-- Profile Dropdown -->
+                        <div>
+                            <label for="profileSelect" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Select Your Profile</label>
+                            <select id="profileSelect" name="profile" 
+                                    class="w-full px-4 py-3 border rounded-xl bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm transition-all cursor-pointer appearance-none">
+                                <option value="" disabled selected>Choose a profile...</option>
+                                <option value="staff_001" data-role="Cashier">Elina Gilbert (EMP-001)</option>
+                                <option value="staff_002" data-role="Cooking Staff">Sarah Johnson (EMP-003)</option>
+                                <option value="manager_001" data-role="Manager">Marcus Chen (MGR-001)</option>
+                                <option value="admin_001" data-role="Admin/Owner">David Martinez (ADM-001)</option>
+                            </select>
+                        </div>
+
+                        <!-- PIN/Password Input -->
+                        <div>
+                            <label for="credentialsInput" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Enter PIN / Password</label>
+                            <input type="password" id="credentialsInput" name="credentials" 
+                                   placeholder="•••• ••••" maxlength="8"
+                                   class="w-full px-4 py-3 border rounded-xl bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm transition-all">
+                            <p id="credentialHint" class="text-[10px] text-gray-400 mt-1.5">Staff: Enter 6-digit PIN • Manager/Admin: Enter password</p>
+                        </div>
+
+                        <!-- Login Button -->
+                        <button type="submit" 
+                                class="w-full bg-orange-500 hover:bg-orange-600 text-white py-3 rounded-xl font-bold shadow-lg shadow-orange-200/40 transition-all active:scale-[0.98] flex items-center justify-center gap-2">
+                            <i data-lucide="log-in" class="w-5 h-5"></i> Sign In
+                        </button>
+
+                    </form>
+
+                    <!-- Login Footer -->
+                    <div class="px-8 py-4 border-t border-gray-100 bg-gray-50 text-center">
+                        <p class="text-[11px] text-gray-400">© 2024 RDZ System. All rights reserved.</p>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </main>
+    </div>
+
+    <!-- Toast Notification (Hidden by default) -->
+    <div id="toast" class="fixed top-6 right-6 z-[200] hidden animate-in slide-in-from-right duration-300">
+        <div class="bg-white border-l-4 rounded-xl shadow-lg p-4 flex items-center gap-3 min-w-[300px]">
+            <i data-lucide="check-circle" id="toastIcon" class="w-5 h-5 text-green-600"></i>
+            <div>
+                <p id="toastTitle" class="text-sm font-bold text-gray-900">Success</p>
+                <p id="toastMessage" class="text-xs text-gray-400 mt-0.5">Action completed successfully.</p>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        lucide.createIcons();
+
+        // ==================== LOGIN LOGIC ====================
+
+        const loginForm = document.getElementById('loginForm');
+        const profileSelect = document.getElementById('profileSelect');
+        const credentialsInput = document.getElementById('credentialsInput');
+        const credentialHint = document.getElementById('credentialHint');
+        const toast = document.getElementById('toast');
+        const topHeader = document.getElementById('topHeader');
+
+        // Show/hide credential hint based on selected profile role
+        profileSelect.addEventListener('change', () => {
+            const selectedOption = profileSelect.options[profileSelect.selectedIndex];
+            const role = selectedOption.getAttribute('data-role') || '';
+            
+            if (role === 'Cashier' || role === 'Cooking Staff') {
+                credentialHint.textContent = 'Staff: Enter 6-digit PIN • Manager/Admin: Enter password';
+                credentialsInput.placeholder = '•••• ••••';
+                credentialsInput.maxLength = 8; // Allow PIN or password
+            } else if (role === 'Manager' || role === 'Admin/Owner') {
+                credentialHint.textContent = 'Manager/Admin: Enter password';
+                credentialsInput.placeholder = 'Enter your password...';
+                credentialsInput.maxLength = 20;
+            }
+        });
+
+        // Handle login submission
+        loginForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+
+            const profileValue = profileSelect.value;
+            const role = profileSelect.options[profileSelect.selectedIndex]?.getAttribute('data-role') || '';
+            const credentials = credentialsInput.value.trim();
+
+            if (!profileValue || !credentials) {
+                showToast('error', 'Please fill in all fields');
+                return;
+            }
+
+            // Simulate authentication (replace with actual API call)
+            simulateAuthentication(profileValue, role, credentials);
+        });
+
+        function simulateAuthentication(profileValue, role, credentials) {
+            const btn = loginForm.querySelector('button[type="submit"]');
+            const originalText = btn.innerHTML;
+            
+            // Loading state
+            btn.disabled = true;
+            btn.innerHTML = '<i data-lucide="loader-2" class="w-5 h-5 animate-spin"></i> Verifying...';
+            lucide.createIcons();
+
+            setTimeout(() => {
+                // Simulate successful login (in real app, validate credentials against backend)
+                if (credentials.length >= 4 && profileValue !== '') {
+                    showToast('success', 'Login Successful');
+                    
+                    // Update UI for logged-in state
+                    topHeader.classList.remove('hidden');
+                    document.getElementById('loginContent').classList.add('hidden');
+                    
+                    // Show navigation links based on role
+                    updateNavigationVisibility(role);
+
+                } else {
+                    showToast('error', 'Invalid credentials. Please try again.');
+                    btn.disabled = false;
+                    btn.innerHTML = originalText;
+                    lucide.createIcons();
+                    credentialsInput.value = '';
+                }
+            }, 1500);
+        }
+
+        // Update navigation visibility based on user role
+        function updateNavigationVisibility(role) {
+            const navElements = document.querySelectorAll('[id^="nav-"]');
+            
+            // All users can access Orders (their main workspace)
+            document.getElementById('nav-orders').classList.remove('hidden');
+
+            if (role === 'Admin/Owner') {
+                // Admin has full access to everything
+                navElements.forEach(el => el.classList.remove('hidden'));
+                
+                // Highlight admin-specific navigation
+                const adminNav = document.getElementById('nav-settings');
+                adminNav.classList.add('text-orange-500', 'border-r-2', 'border-orange-500', 'pr-1');
+            } else if (role === 'Manager') {
+                // Manager can access Staff, Inventory, Analytics, Settings
+                document.getElementById('nav-staff').classList.remove('hidden');
+                document.getElementById('nav-inventory').classList.remove('hidden');
+                document.getElementById('nav-analytics').classList.remove('hidden');
+                document.getElementById('nav-settings').classList.remove('hidden');
+            } else {
+                // Staff (Cashier, Cooking Staff) - only Orders accessible
+                navElements.forEach(el => el.classList.add('hidden'));
+            }
+
+            lucide.createIcons();
+        }
+
+        // Toast notification system
+        function showToast(type, message) {
+            const toastEl = document.getElementById('toast');
+            const iconEl = document.getElementById('toastIcon');
+            const titleEl = document.getElementById('toastTitle');
+            const msgEl = document.getElementById('toastMessage');
+
+            // Reset styles
+            toastEl.classList.remove('border-green-500', 'border-red-500');
+            iconEl.className = '';
+
+            if (type === 'success') {
+                toastEl.classList.add('border-l-4', 'border-green-500');
+                iconEl.innerHTML = '<i data-lucide="check-circle" class="w-5 h-5 text-green-600"></i>';
+                titleEl.textContent = 'Success';
+            } else {
+                toastEl.classList.add('border-l-4', 'border-red-500');
+                iconEl.innerHTML = '<i data-lucide="alert-circle" class="w-5 h-5 text-red-600"></i>';
+                titleEl.textContent = 'Error';
+            }
+
+            msgEl.textContent = message;
+            toastEl.classList.remove('hidden');
+
+            // Auto-hide after 3 seconds
+            setTimeout(() => {
+                toastEl.classList.add('hidden');
+            }, 3000);
+        }
+
+        lucide.createIcons();
+    </script>
+</body>
+</html>

@@ -144,7 +144,95 @@ CREATE TABLE IF NOT EXISTS outbox (
 CREATE INDEX IF NOT EXISTS idx_outbox_pending ON outbox(status, next_retry_at);
 "#;
 
-const MIGRATIONS: &[&str] = &[V1_SCHEMA];
+const V2_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS categories (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  name_es    TEXT,
+  sort       INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inventory_items (
+  id            TEXT PRIMARY KEY,
+  sku           TEXT,
+  name          TEXT NOT NULL,
+  name_es       TEXT,
+  category_id   TEXT,
+  unit          TEXT NOT NULL DEFAULT 'pcs',
+  quantity      REAL NOT NULL DEFAULT 0,
+  min_threshold REAL NOT NULL DEFAULT 0,
+  active        INTEGER NOT NULL DEFAULT 1,
+  updated_at    INTEGER NOT NULL,
+  created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_category ON inventory_items(category_id);
+
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id         TEXT PRIMARY KEY,
+  item_id    TEXT NOT NULL REFERENCES inventory_items(id),
+  kind       TEXT NOT NULL,
+  quantity   REAL NOT NULL,
+  unit       TEXT NOT NULL,
+  reason     TEXT NOT NULL,
+  note       TEXT,
+  staff_id   TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_stock_movements_item ON stock_movements(item_id, created_at);
+
+CREATE TABLE IF NOT EXISTS reservations (
+  id           TEXT PRIMARY KEY,
+  table_number INTEGER NOT NULL,
+  guest_name   TEXT NOT NULL,
+  party_size   INTEGER NOT NULL,
+  reserved_at  TEXT NOT NULL,
+  notes        TEXT,
+  status       TEXT NOT NULL DEFAULT 'booked',
+  created_by   TEXT,
+  updated_by   TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reservations_table ON reservations(table_number, reserved_at);
+CREATE INDEX IF NOT EXISTS idx_reservations_status ON reservations(status);
+
+ALTER TABLE tabs ADD COLUMN table_number INTEGER;
+ALTER TABLE tabs ADD COLUMN tab_type TEXT NOT NULL DEFAULT 'dine_in';
+ALTER TABLE tabs ADD COLUMN guest_name TEXT;
+ALTER TABLE tabs ADD COLUMN guest_count INTEGER;
+
+UPDATE tabs
+   SET table_number = CAST(TRIM(SUBSTR(label, 6)) AS INTEGER)
+ WHERE table_number IS NULL
+   AND label LIKE 'Table %'
+   AND CAST(TRIM(SUBSTR(label, 6)) AS INTEGER) BETWEEN 1 AND 50;
+
+UPDATE tabs
+   SET guest_name = customer_name
+ WHERE guest_name IS NULL
+   AND customer_name IS NOT NULL;
+
+UPDATE tabs SET tab_type = 'dine_in' WHERE tab_type IS NULL OR tab_type = '';
+"#;
+
+const V3_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS print_jobs (
+  id            TEXT PRIMARY KEY,
+  kind          TEXT NOT NULL,
+  text          TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'pending',
+  attempts      INTEGER NOT NULL DEFAULT 0,
+  next_retry_at INTEGER,
+  last_error    TEXT,
+  ref_id        TEXT,
+  created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_print_jobs_pending ON print_jobs(status, next_retry_at);
+"#;
+
+const MIGRATIONS: &[&str] = &[V1_SCHEMA, V2_SCHEMA, V3_SCHEMA];
 
 pub fn run_migrations(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn
@@ -174,16 +262,46 @@ mod tests {
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN (
                    'kv','staff','catalog_items','catalog_modifiers','sales','sale_items',
-                   'tabs','reversals','closeouts','invoice_links','outbox')",
+                   'tabs','reversals','closeouts','invoice_links','outbox',
+                   'categories','inventory_items','stock_movements','reservations',
+                   'print_jobs')",
                 [],
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(count, 11);
+        assert_eq!(count, 16);
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 1);
+        assert_eq!(version, 3);
+    }
+
+    #[test]
+    fn v2_migration_preserves_and_upgrades_tabs() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(V1_SCHEMA).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        conn.execute(
+            "INSERT INTO tabs
+               (id, label, customer_name, status, lines_json, company_id, user_id,
+                staff_id, terminal_id, location_id, opened_at)
+             VALUES ('tab-1','Table 7','Marta','open','[]','c','u','s','t','l','2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+
+        run_migrations(&conn).unwrap();
+
+        let (number, kind, guest): (i64, String, String) = conn
+            .query_row(
+                "SELECT table_number, tab_type, guest_name FROM tabs WHERE id = 'tab-1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(number, 7);
+        assert_eq!(kind, "dine_in");
+        assert_eq!(guest, "Marta");
     }
 
     #[test]

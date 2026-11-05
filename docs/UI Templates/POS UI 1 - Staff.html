@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Staff Management - RDZ System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #fcfcfc; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+    </style>
+</head>
+<body class="h-screen overflow-hidden">
+
+    <div class="flex h-full w-full">
+        
+        <!-- Left Navigation Bar (exact template) -->
+        <aside class="w-20 bg-white border-r border-gray-200 flex flex-col items-center py-6 space-y-8 shadow-sm z-50">
+            <div class="mb-4 px-2">
+                <div class="w-10 h-10 bg-orange-500 rounded-lg flex items-center justify-center text-white font-bold text-sm shadow-md">
+                    <i data-lucide="cloud" class="w-6 h-6"></i> RDZ
+                </div>
+            </div>
+
+            <nav class="flex flex-col space-y-8 text-center">
+                <a href="#" title="Dashboard" class="text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="layout-grid" class="w-6 h-6"></i>
+                </a>
+                <!-- Staff Management - Active State -->
+                <a href="#" title="Staff Management" class="text-orange-500 border-r-2 border-orange-500 pr-1">
+                    <i data-lucide="users" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Tables" class="text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="table" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Orders" class="text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="shopping-cart" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Inventory List" class="text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="clipboard-list" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Analytics & Reports" class="text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+                </a>
+                <a href="#" title="Settings" class="text-gray-400 hover:text-orange-500 transition-colors">
+                    <i data-lucide="settings" class="w-6 h-6"></i>
+                </a>
+            </nav>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 flex flex-col overflow-hidden">
+            
+            <!-- Top Header Bar (exact template) -->
+            <header class="h-20 bg-white border-b border-gray-200 px-4 flex items-center justify-between shrink-0">
+                <div class="flex items-center flex-1 max-w-2xl">
+                    <input type="text" placeholder="Search staff..." 
+                           class="w-full pl-10 pr-4 py-2 bg-gray-100 border rounded-lg focus:bg-white focus:border-orange-300 transition-all outline-none">
+                </div>
+
+                <div class="flex items-center space-x-6 ml-4">
+                    <button class="p-2 text-gray-500 hover:bg-gray-100 rounded-full"><i data-lucide="refresh-cw" class="w-5 h-5"></i></button>
+                    <div class="flex items-center gap-3 bg-white px-4 py-2 border border-gray-100 rounded-xl shadow-sm">
+                        <img src="C:\Users\josue\Pictures_Local\avatar.webp" alt="" class="w-10 h-10 rounded-full object-cover">
+                        <div class="flex flex-col"><span class="text-sm font-bold leading-none">Elina Gilbert</span><span class="text-[10px] text-gray-400 uppercase mt-0.5">CASHIER</span></div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Staff Management Content Area -->
+            <div class="flex-1 overflow-hidden flex">
+                
+                <!-- Center Section: Staff List & Filters -->
+                <div class="flex-[2.5] p-6 bg-white overflow-y-auto custom-scrollbar border-r border-gray-100">
+                    
+                    <!-- Page Title & Add Button -->
+                    <div class="flex justify-between items-center mb-4">
+                        <h1 class="text-xl font-bold text-gray-900">Staff Management</h1>
+                        <button class="bg-orange-500 hover:bg-orange-600 text-white px-3 py-2 rounded-lg text-sm font-bold flex items-center gap-2 shadow-md transition">
+                            <i data-lucide="plus" class="w-4 h-4"></i> Add Staff
+                        </button>
+                    </div>
+
+                    <!-- Filter & Sort Bar -->
+                    <div class="flex justify-between items-center mb-6 flex-wrap gap-3">
+                        
+                        <!-- Search (already in header, but duplicate for clarity) -->
+                        <div class="relative w-full sm:w-auto min-w-[200px]">
+                            <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4"></i>
+                            <input type="text" placeholder="Search by name or ID..." 
+                                   class="w-full pl-9 pr-4 py-2 bg-gray-50 border rounded-lg focus:bg-white focus:border-orange-300 transition-all outline-none text-sm">
+                        </div>
+
+                        <!-- Filter Pills -->
+                        <div class="flex gap-2 flex-wrap">
+                            <button class="px-3 py-1.5 rounded-full bg-orange-500 text-white text-xs font-bold shadow-sm">All Staff</button>
+                            <button class="px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition">Active</button>
+                            <button class="px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition">Inactive</button>
+                        </div>
+
+                        <!-- Sort Dropdown -->
+                        <select class="px-3 py-2 bg-gray-50 border rounded-lg text-sm focus:border-orange-300 outline-none cursor-pointer">
+                            <option>Sort by: Name (A-Z)</option>
+                            <option>Sort by: Role</option>
+                            <option>Sort by: Hire Date</option>
+                        </select>
+
+                    </div>
+
+                    <!-- Staff Table -->
+                    <div class="border border-gray-200 rounded-xl overflow-hidden bg-white shadow-sm">
+                        <table class="w-full min-w-[800px]">
+                            <thead>
+                                <tr class="bg-gray-50 text-left text-xs font-bold p-3 text-gray-500 uppercase tracking-wider border-b">
+                                    <th class="pb-2 pr-4">Name</th>
+                                    <th class="text-center pb-2 px-4">Role</th>
+                                    <th class="pb-2 px-4">Department</th>
+                                    <th class="pb-2 px-4">Status</th>
+                                    <th class="text-right pr-4 pb-2">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 text-sm">
+                                
+                                <!-- Staff Row 1: Active Cashier -->
+                                <tr class="hover:bg-orange-50/30 transition-colors group cursor-pointer" onclick="openModal('view')">
+                                    <td class="p-3 pr-4">
+                                        <div><span class="font-bold text-gray-900">Elina Gilbert</span></div>
+                                        <div class="text-[12px] text-gray-400 mt-0.5">ID: EMP-001 • Joined: 03/15/2023</div>
+                                    </td>
+                                    <td class="text-center py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-orange-50 text-orange-700 text-xs font-bold border border-orange-100 shadow-sm">Cashier</span></td>
+                                    <td class="py-3 text-gray-600">Front of House</td>
+                                    <td class="text-right pr-4 py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-green-50 text-green-700 text-xs font-bold border border-green-100 shadow-sm">Active</span></td>
+                                    <td class="text-right pr-4 py-3 space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <button onclick="openModal('edit')" class="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition" title="Edit"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                                        <button onclick="openModal('deactivate')" class="p-1.5 hover:bg-red-100 rounded text-gray-600 hover:text-red-600 transition" title="Deactivate"><i data-lucide="power" class="w-4 h-4"></i></button>
+                                    </td>
+                                </tr>
+
+                                <!-- Staff Row 2: Active Manager -->
+                                <tr class="hover:bg-orange-50/30 transition-colors group cursor-pointer" onclick="openModal('view')">
+                                    <td class="p-3 pr-4">
+                                        <div><span class="font-bold text-gray-900">Marcus Chen</span></div>
+                                        <div class="text-[12px] text-gray-400 mt-0.5">ID: EMP-002 • Joined: 06/20/2022</div>
+                                    </td>
+                                    <td class="text-center py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-bold border border-blue-100 shadow-sm">Manager</span></td>
+                                    <td class="py-3 text-gray-600">Operations</td>
+                                    <td class="text-right pr-4 py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-green-50 text-green-700 text-xs font-bold border border-green-100 shadow-sm">Active</span></td>
+                                    <td class="text-right pr-4 py-3 space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <button onclick="openModal('edit')" class="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition" title="Edit"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                                        <button onclick="openModal('deactivate')" class="p-1.5 hover:bg-red-100 rounded text-gray-600 hover:text-red-600 transition" title="Deactivate"><i data-lucide="power" class="w-4 h-4"></i></button>
+                                    </td>
+                                </tr>
+
+                                <!-- Staff Row 3: Active Cooking Staff -->
+                                <tr class="hover:bg-orange-50/30 transition-colors group cursor-pointer" onclick="openModal('view')">
+                                    <td class="p-3 pr-4">
+                                        <div><span class="font-bold text-gray-900">Sarah Johnson</span></div>
+                                        <div class="text-[12px] text-gray-400 mt-0.5">ID: EMP-003 • Joined: 08/10/2023</div>
+                                    </td>
+                                    <td class="text-center py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-orange-50 text-orange-700 text-xs font-bold border border-orange-100 shadow-sm">Cooking Staff</span></td>
+                                    <td class="py-3 text-gray-600">Kitchen</td>
+                                    <td class="text-right pr-4 py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-green-50 text-green-700 text-xs font-bold border border-green-100 shadow-sm">Active</span></td>
+                                    <td class="text-right pr-4 py-3 space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <button onclick="openModal('edit')" class="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition" title="Edit"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                                        <button onclick="openModal('deactivate')" class="p-1.5 hover:bg-red-100 rounded text-gray-600 hover:text-red-600 transition" title="Deactivate"><i data-lucide="power" class="w-4 h-4"></i></button>
+                                    </td>
+                                </tr>
+
+                                <!-- Staff Row 4: Inactive Admin -->
+                                <tr class="hover:bg-orange-50/30 transition-colors group cursor-pointer" onclick="openModal('view')">
+                                    <td class="p-3 pr-4">
+                                        <div><span class="font-bold text-gray-900">David Martinez</span></div>
+                                        <div class="text-[12px] text-gray-400 mt-0.5">ID: EMP-004 • Joined: 01/05/2023</div>
+                                    </td>
+                                    <td class="text-center py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-purple-50 text-purple-700 text-xs font-bold border border-purple-100 shadow-sm">Admin/Owner</span></td>
+                                    <td class="py-3 text-gray-600">Management</td>
+                                    <td class="text-right pr-4 py-3"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-red-50 text-red-700 text-xs font-bold border border-red-100 shadow-sm">Inactive</span></td>
+                                    <td class="text-right pr-4 py-3 space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <button onclick="openModal('edit')" class="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition" title="Edit"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                                        <button onclick="openModal('reactivate')" class="p-1.5 hover:bg-green-100 rounded text-gray-600 hover:text-green-600 transition" title="Reactivate"><i data-lucide="power" class="w-4 h-4"></i></button>
+                                    </td>
+                                </tr>
+
+                            </tbody>
+                        </table>
+                    </div>
+
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- View/Edit Staff Modal (Simple Trigger) -->
+    <div id="staffModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-[100]">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden animate-in fade-in zoom-in duration-200">
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b flex justify-between items-center bg-gray-50">
+                <h3 id="modalTitle" class="text-lg font-bold text-gray-900">View Staff</h3>
+                <button onclick="closeModal()" class="p-2 hover:bg-gray-100 rounded-full transition"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-6 space-y-4">
+                <!-- Profile Section -->
+                <div class="flex items-center gap-4 p-4 bg-gray-50 rounded-xl border">
+                    <img src="https://images.unsplash.com/photo-14947901083c9-f16031d676da?w=100&h=100&fit=crop" alt="" class="w-16 h-16 rounded-full object-cover border-2 border-orange-50">
+                    <div>
+                        <p id="modalName" class="text-lg font-bold text-gray-900">Elina Gilbert</p>
+                        <p id="modalRole" class="text-sm text-orange-600 font-medium">Cashier • EMP-001</p>
+                    </div>
+                </div>
+
+                <!-- Form Fields -->
+                <form class="space-y-4">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Full Name</label>
+                            <input type="text" value="Elina Gilbert" class="w-full px-3 py-2 border rounded-lg bg-gray-50 focus:bg-white focus:border-orange-300 outline-none text-sm">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Employee ID</label>
+                            <input type="text" value="EMP-001" disabled class="w-full px-3 py-2 border rounded-lg bg-gray-100 text-sm text-gray-400 cursor-not-allowed">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Email</label>
+                            <input type="email" value="elina.gilbert@rdz.com" class="w-full px-3 py-2 border rounded-lg bg-gray-50 focus:bg-white focus:border-orange-300 outline-none text-sm">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Phone</label>
+                            <input type="tel" value="+1 (555) 123-4567" class="w-full px-3 py-2 border rounded-lg bg-gray-50 focus:bg-white focus:border-orange-300 outline-none text-sm">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Role</label>
+                            <select class="w-full px-3 py-2 border rounded-lg bg-gray-50 focus:bg-white focus:border-orange-300 outline-none text-sm cursor-pointer">
+                                <option>Cashier</option>
+                                <option selected>Manager</option>
+                                <option>Admin/Owner</option>
+                                <option>Cooking Staff</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Department</label>
+                            <input type="text" value="Front of House" class="w-full px-3 py-2 border rounded-lg bg-gray-50 focus:bg-white focus:border-orange-300 outline-none text-sm">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Hire Date</label>
+                            <input type="date" value="2023-03-15" class="w-full px-3 py-2 border rounded-lg bg-gray-50 focus:bg-white focus:border-orange-300 outline-none text-sm">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Date of Birth</label>
+                            <input type="date" value="1998-07-22" class="w-full px-3 py-2 border rounded-lg bg-gray-50 focus:bg-white focus:border-orange-300 outline-none text-sm">
+                        </div>
+                    </div>
+
+                    <!-- Status Toggle -->
+                    <div class="flex items-center justify-between p-4 bg-gray-50 rounded-xl border">
+                        <div>
+                            <p class="text-sm font-bold text-gray-900">Active Status</p>
+                            <p class="text-xs text-gray-400 mt-0.5">Toggle to deactivate this staff member</p>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" checked class="sr-only peer">
+                            <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-500"></div>
+                        </label>
+                    </div>
+
+                </form>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t bg-gray-50 flex justify-end gap-3">
+                <button onclick="closeModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-100 transition">Cancel</button>
+                <button onclick="saveStaff()" class="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg text-sm font-bold shadow-md transition">Save Changes</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add New Staff Modal (Simple Trigger) -->
+    <div id="addModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-[100]">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden animate-in fade-in zoom-in duration-200">
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b flex justify-between items-center bg-gray-50">
+                <h3 class="text-lg font-bold text-gray-900">Add New Staff</h3>
+                <button onclick="closeModal()" class="p-2 hover:bg-gray-100 rounded-full transition"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-6 space-y-4">
+                <form class="space-y-4">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Full Name</label>
+                            <input type="text" placeholder="Enter full name" class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Employee ID</label>
+                            <input type="text" placeholder="EMP-XXX" class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Email</label>
+                            <input type="email" placeholder="name@company.com" class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Phone</label>
+                            <input type="tel" placeholder="+1 (XXX) XXX-XXXX" class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Role</label>
+                            <select class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm cursor-pointer">
+                                <option>Cashier</option>
+                                <option>Manager</option>
+                                <option>Admin/Owner</option>
+                                <option>Cooking Staff</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Department</label>
+                            <input type="text" placeholder="e.g., Front of House, Kitchen" class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Hire Date</label>
+                            <input type="date" class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-1.5">Date of Birth</label>
+                            <input type="date" class="w-full px-3 py-2 border rounded-lg bg-white focus:bg-orange-50/30 focus:border-orange-300 outline-none text-sm">
+                        </div>
+                    </div>
+
+                </form>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t bg-gray-50 flex justify-end gap-3">
+                <button onclick="closeModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-100 transition">Cancel</button>
+                <button onclick="saveStaff()" class="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg text-sm font-bold shadow-md transition">Add Staff</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Deactivate/Reactivate Modal (Simple Trigger) -->
+    <div id="statusModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-[100]">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-md mx-4 overflow-hidden animate-in fade-in zoom-in duration-200">
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b flex justify-between items-center bg-gray-50">
+                <h3 id="statusTitle" class="text-lg font-bold text-gray-900">Deactivate Staff</h3>
+                <button onclick="closeModal()" class="p-2 hover:bg-gray-100 rounded-full transition"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-6 space-y-4">
+                <p class="text-sm text-gray-600">Are you sure you want to <span id="statusAction" class="font-bold text-orange-600">deactivate</span> this staff member? They will no longer be able to access the system.</p>
+
+                <!-- Staff Preview -->
+                <div class="flex items-center gap-4 p-3 bg-gray-50 rounded-xl border">
+                    <img src="https://images.unsplash.com/photo-14947901083c9-f16031d676da?w=100&h=100&fit=crop" alt="" class="w-12 h-12 rounded-full object-cover border">
+                    <div>
+                        <p id="statusName" class="text-sm font-bold text-gray-900">Elina Gilbert</p>
+                        <p id="statusRole" class="text-xs text-gray-400">Cashier • EMP-001</p>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t bg-gray-50 flex justify-end gap-3">
+                <button onclick="closeModal()" class="px-4 py-2 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-100 transition">Cancel</button>
+                <button id="confirmStatusBtn" class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-bold shadow-md transition">Confirm Deactivate</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        lucide.createIcons();
+
+        // Modal Functions (Simple Triggers)
+        function openModal(type) {
+            const viewModal = document.getElementById('staffModal');
+            const addModal = document.getElementById('addModal');
+            const statusModal = document.getElementById('statusModal');
+
+            if (type === 'view' || type === 'edit') {
+                viewModal.classList.remove('hidden');
+                viewModal.classList.add('flex');
+            } else if (type === 'deactivate' || type === 'reactivate') {
+                statusModal.classList.remove('hidden');
+                statusModal.classList.add('flex');
+                
+                // Set modal content based on action
+                const isDeactivating = type === 'deactivate';
+                document.getElementById('statusTitle').textContent = isDeactivating ? 'Deactivate Staff' : 'Reactivate Staff';
+                document.getElementById('statusAction').textContent = isDeactivating ? 'deactivate' : 'reactivate';
+            } else if (type === 'add') {
+                addModal.classList.remove('hidden');
+                addModal.classList.add('flex');
+            }
+        }
+
+        function closeModal() {
+            const viewModal = document.getElementById('staffModal');
+            const addModal = document.getElementById('addModal');
+            const statusModal = document.getElementById('statusModal');
+
+            [viewModal, addModal, statusModal].forEach(modal => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            });
+        }
+
+        function saveStaff() {
+            // Placeholder logic - would integrate with backend API
+            console.log('Saving staff data...');
+            closeModal();
+            
+            // Show success feedback (simple toast)
+            const btn = document.querySelector('.bg-orange-500');
+            const originalText = btn.textContent;
+            btn.textContent = 'Saved!';
+            setTimeout(() => {
+                btn.textContent = originalText;
+            }, 1500);
+        }
+
+        // Close modal on outside click
+        window.addEventListener('click', (e) => {
+            if (e.target.classList.contains('bg-black/50')) {
+                closeModal();
+            }
+        });
+    </script>
+</body>
+</html>

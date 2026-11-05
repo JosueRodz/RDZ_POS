@@ -17,7 +17,7 @@ type GatePhase =
   | { step: "setup"; staff: StaffRecord }
   | { step: "confirm"; staff: StaffRecord; firstPin: string };
 
-function PinPad({
+export function PinPad({
   onDigit,
   onBackspace,
 }: {
@@ -26,27 +26,26 @@ function PinPad({
 }) {
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "back"];
   return (
-    <div className="grid grid-cols-3 gap-2">
+    <div className="grid shrink-0 grid-cols-3 gap-3">
       {keys.map((k, i) =>
         k === "" ? (
           <div key={`spacer-${i}`} />
         ) : k === "back" ? (
-          <Button
-            key={k}
-            variant="outline"
-            size="icon"
-            className="h-16 w-full text-xl"
-            onClick={onBackspace}
-          >
+            <Button
+              key={k}
+              variant="outline"
+              className="h-16 w-full rounded-xl bg-white border-gray-100 text-gray-700 hover:bg-orange-50 hover:border-orange-300 hover:text-gray-900 focus:border-orange-300"
+              onClick={onBackspace}
+            >
             <Delete className="h-6 w-6" />
           </Button>
         ) : (
-          <Button
-            key={k}
-            variant="outline"
-            className="h-16 w-full text-2xl"
-            onClick={() => onDigit(k)}
-          >
+            <Button
+              key={k}
+              variant="outline"
+              className="h-16 w-full text-2xl rounded-xl bg-white border-gray-100 text-gray-900 hover:bg-orange-50 hover:border-orange-300 hover:text-orange-600 focus:border-orange-300"
+              onClick={() => onDigit(k)}
+            >
             {k}
           </Button>
         ),
@@ -83,7 +82,7 @@ export function StaffGateScreen() {
     if (phase.step === "verify") {
       const ok = await pos.verifyPin(phase.staff.id, pin);
       if (ok) {
-        setStaff(phase.staff.id, phase.staff.name);
+        setStaff(phase.staff.id, phase.staff.name, phase.staff.role);
       } else {
         setError(t("staff.wrongPin"));
         setPin("");
@@ -107,14 +106,8 @@ export function StaffGateScreen() {
         setPhase({ step: "setup", staff: phase.staff });
         return;
       }
-      await pos.upsertStaff({
-        id: phase.staff.id,
-        name: phase.staff.name,
-        pin,
-        role: phase.staff.role,
-        active: phase.staff.active,
-      });
-      setStaff(phase.staff.id, phase.staff.name);
+      await pos.setStaffPin(phase.staff.id, pin);
+      setStaff(phase.staff.id, phase.staff.name, phase.staff.role);
     }
   }
 
@@ -127,9 +120,9 @@ export function StaffGateScreen() {
 
   if (phase.step === "select") {
     return (
-      <div className="flex h-screen flex-col items-center justify-center gap-6 bg-muted/40 p-6">
+      <div className="flex h-screen flex-col items-center justify-center gap-6 bg-linear-to-br from-orange-50 to-white p-6">
         <div className="text-center">
-          <h1 className="text-3xl font-bold">{t("staff.title")}</h1>
+          <h1 className="text-3xl font-bold text-gray-900">{t("staff.title")}</h1>
           <p className="text-muted-foreground">
             {session.companyName ?? session.companyId}
           </p>
@@ -144,7 +137,7 @@ export function StaffGateScreen() {
               <Button
                 key={s.id}
                 variant="outline"
-                className="h-24 flex-col gap-1 text-lg"
+                className="h-24 flex-col gap-1 text-lg rounded-2xl bg-white border-gray-100 shadow-sm text-gray-900 hover:bg-orange-50 hover:border-orange-300 hover:shadow-md"
                 onClick={() => {
                   setError(null);
                   setPin("");
@@ -182,10 +175,10 @@ export function StaffGateScreen() {
         : t("staff.confirmPin");
 
   return (
-    <div className="flex h-screen items-center justify-center bg-muted/40 p-6">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle className="text-center text-xl">{title}</CardTitle>
+    <div className="flex h-screen items-center justify-center bg-linear-to-br from-orange-50 to-white p-6">
+      <Card className="w-full max-w-sm rounded-2xl bg-white border-gray-100 shadow-xl">
+        <CardHeader className="border-b border-gray-100 bg-orange-50/30">
+          <CardTitle className="text-center text-xl font-bold text-gray-900">{title}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="flex justify-center gap-2 text-3xl tracking-widest">
@@ -205,11 +198,11 @@ export function StaffGateScreen() {
             onBackspace={() => setPin((p) => p.slice(0, -1))}
           />
           <div className="flex gap-2">
-            <Button variant="ghost" className="h-12 flex-1" onClick={reset}>
+            <Button variant="ghost" className="h-12 flex-1 rounded-xl text-gray-700 hover:bg-orange-50 hover:text-gray-900 focus:border-orange-300" onClick={reset}>
               {t("staff.back")}
             </Button>
             <Button
-              className="h-12 flex-1 text-base"
+              className="h-12 flex-1 text-base rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold shadow-lg active:scale-95 focus:border-orange-300"
               disabled={pin.length < MIN_PIN_LENGTH}
               onClick={() => void submitPin()}
             >

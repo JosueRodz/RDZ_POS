@@ -1,32 +1,71 @@
-//! Printing stub — ESC/POS over USB and network (one kitchen printer in v1).
-//! Implementation is deliberately out of scaffold scope; the register calls
-//! through this trait so the UI never depends on the transport directly.
+//! ESC/POS printing: byte rendering, TCP transport, and the durable queue.
+//! Network (port 9100) is the v1 transport; the register enqueues jobs and
+//! the worker delivers them, so printing never blocks a sale.
 
-#![allow(dead_code)]
+pub mod escpos;
+pub mod tcp;
 
+pub use escpos::{render_ticket, TicketLine};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PrintJob {
-    pub title: String,
-    pub body: String,
+    pub id: String,
+    pub kind: String,
+    pub text: String,
+    pub status: String,
+    pub attempts: i64,
+    #[serde(default)]
+    pub next_retry_at: Option<i64>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+    #[serde(default)]
+    pub ref_id: Option<String>,
+    pub created_at: i64,
 }
 
-#[derive(Debug, PartialEq)]
-pub enum PrintError {
-    NotImplemented,
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrinterConfig {
+    pub host: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+    #[serde(default = "default_width")]
+    pub width: usize,
 }
 
-pub trait ReceiptPrinter {
-    fn print_receipt(&self, job: &PrintJob) -> Result<(), PrintError>;
-    fn print_kitchen_ticket(&self, job: &PrintJob) -> Result<(), PrintError>;
+fn default_port() -> u16 {
+    9100
 }
 
-pub struct EscPosPrinter;
+fn default_width() -> usize {
+    42
+}
 
-impl ReceiptPrinter for EscPosPrinter {
-    fn print_receipt(&self, _job: &PrintJob) -> Result<(), PrintError> {
-        Err(PrintError::NotImplemented)
-    }
-
-    fn print_kitchen_ticket(&self, _job: &PrintJob) -> Result<(), PrintError> {
-        Err(PrintError::NotImplemented)
+impl PrinterConfig {
+    /// Parse the kv `printer:v1` payload; None when absent or hostless
+    /// (no printer configured = queue stays untouched).
+    pub fn from_kv(raw: Option<String>) -> Option<PrinterConfig> {
+        let value: serde_json::Value = serde_json::from_str(&raw?).ok()?;
+        let host = value.get("host")?.as_str()?.trim().to_string();
+        if host.is_empty() {
+            return None;
+        }
+        Some(PrinterConfig {
+            port: value
+                .get("port")
+                .and_then(|p| p.as_u64())
+                .map(|p| p as u16)
+                .unwrap_or_else(default_port),
+            width: value
+                .get("width")
+                .and_then(|w| w.as_u64())
+                .map(|w| w as usize)
+                .filter(|w| (24..=80).contains(w))
+                .unwrap_or_else(default_width),
+            host,
+        })
     }
 }
