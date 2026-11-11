@@ -232,7 +232,32 @@ CREATE TABLE IF NOT EXISTS print_jobs (
 CREATE INDEX IF NOT EXISTS idx_print_jobs_pending ON print_jobs(status, next_retry_at);
 "#;
 
-const MIGRATIONS: &[&str] = &[V1_SCHEMA, V2_SCHEMA, V3_SCHEMA];
+const V4_SCHEMA: &str = r#"
+ALTER TABLE inventory_items ADD COLUMN unit_cost_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE stock_movements ADD COLUMN unit_cost_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE stock_movements ADD COLUMN vendor TEXT;
+ALTER TABLE stock_movements ADD COLUMN expense_category TEXT;
+"#;
+
+const V5_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS inventory_counts (
+  id                   TEXT PRIMARY KEY,
+  period_start         TEXT NOT NULL,
+  period_end           TEXT NOT NULL,
+  opening_value_cents  INTEGER NOT NULL DEFAULT 0,
+  purchases_value_cents INTEGER NOT NULL DEFAULT 0,
+  waste_value_cents    INTEGER NOT NULL DEFAULT 0,
+  closing_value_cents  INTEGER NOT NULL DEFAULT 0,
+  cogs_cents           INTEGER NOT NULL DEFAULT 0,
+  counted_json         TEXT NOT NULL DEFAULT '[]',
+  staff_id             TEXT,
+  expense_id           TEXT,
+  created_at           INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_counts_end ON inventory_counts(period_end);
+"#;
+
+const MIGRATIONS: &[&str] = &[V1_SCHEMA, V2_SCHEMA, V3_SCHEMA, V4_SCHEMA, V5_SCHEMA];
 
 pub fn run_migrations(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn
@@ -264,16 +289,16 @@ mod tests {
                    'kv','staff','catalog_items','catalog_modifiers','sales','sale_items',
                    'tabs','reversals','closeouts','invoice_links','outbox',
                    'categories','inventory_items','stock_movements','reservations',
-                   'print_jobs')",
+                   'print_jobs','inventory_counts')",
                 [],
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(count, 16);
+        assert_eq!(count, 17);
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 3);
+        assert_eq!(version, 5);
     }
 
     #[test]

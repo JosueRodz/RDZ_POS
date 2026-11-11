@@ -39,7 +39,7 @@ reconciliation.
 | Invoice model | **No per-sale invoices.** The first close of a terminal/day generates one Daily Summary Invoice representing the day's sales; hundreds of sales produce one invoice |
 | Per-sale action | Removed entirely from the Register UI and client lib; Rust invoice primitives stay for the close flow |
 | Invoice scope | One invoice per terminal close (v1 is one terminal per location) |
-| Re-close policy | Invoice posts on the first close only; later closeouts append for audit and never touch invoices |
+| Re-close policy | Supplemental invoice: each close posts a NEW invoice covering only the day's still-unlinked sales (first close = whole day; a later close after new sales = the delta). A close with no new unlinked sales posts no invoice (audit closeout only). Immutable trail; no transaction is stranded |
 | Tips | Excluded from invoice totals (recorded as metadata on invoice and closeout); tips are not restaurant income |
 | Invoice lines | One line per payment method ("Cash sales - 123 transactions") + exact tax breakdown summed from per-sale tax lines |
 | Traceability | Invoice carries `saleIds[]` + `closeoutId`; `posInvoiceLinks/{saleId}` maps each sale to the daily invoice (many-to-one) and prevents re-invoicing across day boundaries |
@@ -188,7 +188,8 @@ Tasks:
 - [x] `npm test`, `cargo test --quiet`, `npm run build`.
 - [x] Emulator: verify `invoices` + `posInvoiceLinks` routes for a daily
       invoice payload.
-- [ ] Manual: full close flow on dev data incl. blocked-by-open-tabs and`r`n      variance-requires-reason paths. (user sign-off pending)
+- [ ] Manual: full close flow on dev data incl. blocked-by-open-tabs and
+      variance-requires-reason paths. (user sign-off pending)
 - [x] Update `implementation-progress.md` and this doc.
 
 ## 7. Acceptance Criteria
@@ -233,6 +234,7 @@ Tasks:
 | 2026-11-05 | v1 syncs `posCloseouts` only; `posDailySummaries` and Z-print follow up |
 | 2026-11-05 | Per-sale invoices removed; one Daily Summary Invoice per terminal close replaces them (hundreds of sales -> one invoice) |
 | 2026-11-05 | Invoice posts on first close only; re-closes never touch invoices |
+| 2026-11-06 | Superseded the first-close-only rule: re-closes now post a SUPPLEMENTAL invoice covering only the day's still-unlinked sales, so late same-day sales are never stranded. A close with no new unlinked sales posts no invoice |
 | 2026-11-05 | Tips excluded from invoice total (metadata only) |
 | 2026-11-05 | Invoice lines aggregate per payment method with exact per-sale tax sums |
 | 2026-11-05 | `posInvoiceLinks/{saleId}` kept as many-to-one guard against re-invoicing |
@@ -243,6 +245,7 @@ Tasks:
 |---|---|---|---|---|
 | 2026-11-05 | Plan | Done | Created closeout plan with locked decisions | Document review |
 | 2026-11-05 | Plan revision | Done | Switched to Daily Summary Invoice per terminal close (no per-sale invoices); added K3 removal phase; synced `pos-easy2bill-integration.md` section 4 | Document review |
+| 2026-11-06 | Supplemental invoices | Done (verify) | Re-close now posts a supplemental invoice for the day's still-unlinked sales (was first-close-only), so late same-day sales are never stranded. Rust `close_day` filters already-linked sale ids and invoices the delta with a new seq; added `list_invoiced_sale_ids` command + binding; CloseoutScreen invoices only the unlinked subset. New Rust test `close_day_reposts_supplemental_invoice_for_new_sales` | `cargo test` 77; `npm test` 124; `npm run build` passes |
 
 ## 11. Risks and Follow-ups
 

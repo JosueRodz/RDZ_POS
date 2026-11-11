@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { PinPad, MIN_PIN_LENGTH } from "@/app/auth/StaffGateScreen";
 import { verifyManagerPin } from "@/lib/auth/manager";
+import { usePinKeyboard } from "@/lib/hooks/usePinKeyboard";
 
 export interface ManagerPinPromptProps {
   open: boolean;
@@ -54,6 +55,20 @@ export function ManagerPinPrompt({
     }
   }
 
+  function onDigit(digit: string) {
+    setError(null);
+    setPin((prev) => (prev.length >= 8 ? prev : prev + digit));
+  }
+
+  usePinKeyboard({
+    enabled: open,
+    onDigit,
+    onBackspace: () => setPin((prev) => prev.slice(0, -1)),
+    onSubmit: () => {
+      if (!pending && pin.length >= MIN_PIN_LENGTH) void submit();
+    },
+  });
+
   return (
     <Dialog
       open={open}
@@ -81,10 +96,7 @@ export function ManagerPinPrompt({
             </p>
           ) : null}
           <PinPad
-            onDigit={(digit) => {
-              setError(null);
-              setPin((prev) => (prev.length >= 8 ? prev : prev + digit));
-            }}
+            onDigit={onDigit}
             onBackspace={() => setPin((prev) => prev.slice(0, -1))}
           />
           <Button

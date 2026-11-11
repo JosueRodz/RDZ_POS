@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/lib/i18n";
+import { usePinKeyboard } from "@/lib/hooks/usePinKeyboard";
 import { endTerminalSession } from "@/lib/session/bootstrap";
 import { pos } from "@/lib/tauri";
 import type { StaffRecord } from "@/lib/types";
@@ -115,6 +116,15 @@ export function StaffGateScreen() {
     setError(null);
     setPin((prev) => (prev.length >= 8 ? prev : prev + d));
   }
+
+  usePinKeyboard({
+    enabled: phase.step !== "select",
+    onDigit,
+    onBackspace: () => setPin((p) => p.slice(0, -1)),
+    onSubmit: () => {
+      if (pin.length >= MIN_PIN_LENGTH) void submitPin();
+    },
+  });
 
   if (!session) return null;
 

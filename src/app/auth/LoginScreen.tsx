@@ -5,6 +5,7 @@ import { MIN_PIN_LENGTH, PinPad } from "./StaffGateScreen";
 import { AccountSection } from "@/components/connector/AccountSection";
 import { BackendFormCard } from "@/components/connector/BackendFormCard";
 import { useI18n } from "@/lib/i18n";
+import { usePinKeyboard } from "@/lib/hooks/usePinKeyboard";
 import { firebaseConfigured } from "@/lib/firebase/config";
 import { pos } from "@/lib/tauri";
 import { startDevSession } from "@/lib/session/bootstrap";
@@ -109,6 +110,15 @@ export function LoginScreen() {
     setError(null);
     setPin((prev) => (prev.length >= 8 ? prev : prev + d));
   }
+
+  usePinKeyboard({
+    enabled: wizardStep === "staff" && phase.step !== "select",
+    onDigit,
+    onBackspace: () => setPin((p) => p.slice(0, -1)),
+    onSubmit: () => {
+      if (pin.length >= MIN_PIN_LENGTH) void submitPin();
+    },
+  });
 
   function roleLabel(role: StaffRecord["role"]): "Manager" | "Cashier" {
     return role === "manager" ? "Manager" : "Cashier";

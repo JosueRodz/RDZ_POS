@@ -206,41 +206,56 @@ pub fn close_day_conn(conn: &Connection, input: &CloseDayInput) -> Result<CloseD
         )?;
     }
 
+    // Supplemental-invoice model: each close posts a NEW invoice covering only
+    // the day's sales that are not yet linked (first close = whole day; a later
+    // close after new sales = the delta). No unlinked sales -> no invoice.
     let mut invoice_id: Option<String> = None;
     if let Some(mut draft) = input.invoice.clone() {
+        let mut linked: std::collections::HashSet<String> = std::collections::HashSet::new();
         if !input.sale_ids.is_empty() {
             let placeholders = vec!["?"; input.sale_ids.len()].join(",");
-            let linked: i64 = tx
-                .query_row(
-                    &format!(
-                        "SELECT COUNT(*) FROM invoice_links WHERE sale_id IN ({placeholders})"
-                    ),
-                    rusqlite::params_from_iter(input.sale_ids.iter()),
-                    |r| r.get(0),
-                )
+            let mut stmt = tx
+                .prepare(&format!(
+                    "SELECT sale_id FROM invoice_links WHERE sale_id IN ({placeholders})"
+                ))
                 .map_err(|e| e.to_string())?;
-            if linked == 0 {
-                let date_key = invoice_date_key(&record.business_date);
-                let seq = next_invoice_seq_conn(&tx, &date_key)?;
-                let id = format!("INV{}-{:04}", date_key, seq);
-                draft["id"] = json!(id);
-                draft["closeoutId"] = json!(record.id);
-                draft["saleIds"] = json!(input.sale_ids);
-                enqueue_conn(&tx, "invoices", &id, &id, &draft)?;
-                for sale_id in &input.sale_ids {
-                    let link = InvoiceLink {
-                        sale_id: sale_id.clone(),
-                        invoice_id: id.clone(),
-                        company_id: record.company_id.clone(),
-                        user_id: record.user_id.clone(),
-                        terminal_id: record.terminal_id.clone(),
-                        location_id: record.location_id.clone(),
-                        created_at: record.created_at.clone(),
-                    };
-                    insert_invoice_link_conn(&tx, &link)?;
-                }
-                invoice_id = Some(id);
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(input.sale_ids.iter()), |r| {
+                    r.get::<_, String>(0)
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                linked.insert(row.map_err(|e| e.to_string())?);
             }
+        }
+        let unlinked: Vec<String> = input
+            .sale_ids
+            .iter()
+            .filter(|id| !linked.contains(*id))
+            .cloned()
+            .collect();
+        if !unlinked.is_empty() {
+            let date_key = invoice_date_key(&record.business_date);
+            let seq = next_invoice_seq_conn(&tx, &date_key)?;
+            let id = format!("INV{}-{:04}", date_key, seq);
+            draft["id"] = json!(id);
+            draft["invoiceNumber"] = json!(id);
+            draft["closeoutId"] = json!(record.id);
+            draft["saleIds"] = json!(unlinked);
+            enqueue_conn(&tx, "invoices", &id, &id, &draft)?;
+            for sale_id in &unlinked {
+                let link = InvoiceLink {
+                    sale_id: sale_id.clone(),
+                    invoice_id: id.clone(),
+                    company_id: record.company_id.clone(),
+                    user_id: record.user_id.clone(),
+                    terminal_id: record.terminal_id.clone(),
+                    location_id: record.location_id.clone(),
+                    created_at: record.created_at.clone(),
+                };
+                insert_invoice_link_conn(&tx, &link)?;
+            }
+            invoice_id = Some(id);
         }
     }
 
@@ -404,5 +419,42 @@ mod tests {
 
         let empty = close_day_conn(&conn, &close_input("close-2", vec![])).unwrap();
         assert!(empty.invoice_id.is_none());
+    }
+
+    #[test]
+    fn close_day_reposts_supplemental_invoice_for_new_sales() {
+        let conn = test_conn();
+        let first =
+            close_day_conn(&conn, &close_input("close-1", vec!["s1".into(), "s2".into()]))
+                .unwrap();
+        assert_eq!(first.invoice_id.as_deref(), Some("INV20261030-0001"));
+
+        // A new sale s3 arrives after the first close; re-closing with all
+        // three invoices only the unlinked s3 as a supplemental invoice.
+        let second = close_day_conn(
+            &conn,
+            &close_input("close-2", vec!["s1".into(), "s2".into(), "s3".into()]),
+        )
+        .unwrap();
+        assert_eq!(second.invoice_id.as_deref(), Some("INV20261030-0002"));
+
+        let payload: String = conn
+            .query_row(
+                "SELECT payload FROM outbox WHERE entity_type = 'invoices' AND entity_id = 'INV20261030-0002'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(payload.contains("s3"));
+        assert!(!payload.contains("s1"));
+
+        let link: String = conn
+            .query_row(
+                "SELECT invoice_id FROM invoice_links WHERE sale_id = 's3'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(link, "INV20261030-0002");
     }
 }

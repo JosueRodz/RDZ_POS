@@ -9,6 +9,7 @@ import {
   CreditCard,
   Database,
   Download,
+  LayoutTemplate,
   Pencil,
   PlugZap,
   Plus,
@@ -24,6 +25,7 @@ import { useI18n } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ConnectorSection } from "@/components/connector/ConnectorSection";
+import { TemplatesSection } from "@/components/templates/TemplatesSection";
 import {
   Dialog,
   DialogContent,
@@ -36,12 +38,14 @@ import { DATE_FORMATS, formatDateTime, type DateFormat } from "@/lib/format/date
 import type { TaxRate } from "@/lib/money";
 import { loadCategoriesWithSeed } from "@/lib/register/categories";
 import { tableNumberFromLabel } from "@/lib/register/tabs";
-import { loadSettings, saveCompanyProfile, saveOperationalSettings } from "@/lib/settings/persist";
+import { loadSettings, saveOperationalSettings } from "@/lib/settings/persist";
+import { fetchClients, type ClientOption } from "@/lib/firebase/profile";
 import { LOCKED_CURRENCY } from "@/lib/settings/model";
 import { isTauri, pos } from "@/lib/tauri";
 import { nudgePrintWorker } from "@/lib/print/worker";
 import { persistTableCount } from "@/lib/session/bootstrap";
 import { useSync } from "@/store/sync";
+import { nudgeSync } from "@/lib/sync/worker";
 import { useSettings } from "@/store/settings";
 import { MAX_TABLE_COUNT, MIN_TABLE_COUNT, useSession } from "@/store/session";
 import type { Category, PaymentType, PrintJob, PrintJobStatus } from "@/lib/types";
@@ -53,6 +57,7 @@ const SETTINGS_TABS = [
   { id: "payments", label: "Payments", icon: CreditCard },
   { id: "data", label: "Data", icon: Database },
   { id: "printing", label: "Printing", icon: Printer },
+  { id: "templates", label: "Templates", icon: LayoutTemplate },
   { id: "connector", label: "Connector", icon: PlugZap },
 ] as const;
 
@@ -89,24 +94,29 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
   const profile = useSettings((s) => s.profile);
   const session = useSession((s) => s.session);
   const [saving, setSaving] = useState(false);
+  const [clients, setClients] = useState<ClientOption[]>([]);
 
   const saved = useMemo(
     () => ({
-      name: profile.name,
-      address: profile.address,
-      phone: profile.phone,
-      email: profile.email,
-      taxes: profile.taxes,
-      receiptFooter: settings.receiptFooter,
+      taxes: settings.taxes,
       dateFormat: settings.dateFormat,
+      receiptFooter: settings.receiptFooter,
+      invoiceClient: settings.invoiceClient,
     }),
-    [profile, settings],
+    [settings],
   );
   const { draft, setDraft, dirty } = useDirtyState(saved);
 
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!session || session.devMode) return;
+    fetchClients(session.companyId)
+      .then(setClients)
+      .catch(() => setClients([]));
+  }, [session]);
 
   function setTax(index: number, patch: Partial<TaxRate>) {
     setDraft({
@@ -115,12 +125,15 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
     });
   }
 
+  function pickClient(clientId: string) {
+    const found = clients.find((c) => c.id === clientId);
+    setDraft({
+      ...draft,
+      invoiceClient: { clientId, clientName: found?.name ?? "" },
+    });
+  }
+
   async function save() {
-    const name = draft.name.trim();
-    if (!name) {
-      toast.error("Restaurant name is required");
-      return;
-    }
     for (const tax of draft.taxes) {
       if (!Number.isFinite(tax.percentage) || tax.percentage < 0 || tax.percentage > 30) {
         toast.error("Tax percentages must be between 0 and 30");
@@ -129,22 +142,13 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
     }
     setSaving(true);
     try {
-      await saveCompanyProfile(
-        {
-          ...profile,
-          name,
-          address: draft.address.trim(),
-          phone: draft.phone.trim(),
-          email: draft.email.trim(),
-          taxes: draft.taxes.filter((tax) => tax.name.trim().length > 0),
-        },
-        session?.staffId ?? null,
-      );
       await saveOperationalSettings(
         {
           ...settings,
-          receiptFooter: draft.receiptFooter,
+          taxes: draft.taxes.filter((tax) => tax.name.trim().length > 0),
           dateFormat: draft.dateFormat,
+          receiptFooter: draft.receiptFooter,
+          invoiceClient: draft.invoiceClient,
         },
         session?.staffId ?? null,
       );
@@ -156,69 +160,60 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
     }
   }
 
+  const businessAddress = [
+    profile.address,
+    [profile.city, profile.state].filter(Boolean).join(", "),
+    profile.zipcode,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <section className="space-y-6">
+      {/* Read-only business identity mirrored from Easy2Bill */}
       <div className={`${SECTION_CARD} space-y-4`}>
-        <div className="flex items-center justify-between mb-2">
-          <h2 className="text-lg font-bold text-gray-900">General Settings</h2>
-          <span className="text-xs text-gray-400">Business profile and defaults</span>
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold text-gray-900">Business Profile</h2>
+          <span className="text-xs text-gray-400">Synced from Easy2Bill (read-only)</span>
         </div>
+        <div className="grid md:grid-cols-2 gap-4 text-sm">
+          <div>
+            <span className={LABEL_CLASS}>Name</span>
+            <p className="font-bold text-gray-800">{profile.name || "—"}</p>
+          </div>
+          <div>
+            <span className={LABEL_CLASS}>Currency</span>
+            <p className="font-bold text-gray-800">{LOCKED_CURRENCY} - US Dollar</p>
+          </div>
+          <div>
+            <span className={LABEL_CLASS}>Email</span>
+            <p className="text-gray-700">{profile.email || "—"}</p>
+          </div>
+          <div>
+            <span className={LABEL_CLASS}>Phone</span>
+            <p className="text-gray-700">{profile.phone || "—"}</p>
+          </div>
+          <div className="md:col-span-2">
+            <span className={LABEL_CLASS}>Address</span>
+            <p className="text-gray-700">{businessAddress || "—"}</p>
+          </div>
+          {profile.website ? (
+            <div className="md:col-span-2">
+              <span className={LABEL_CLASS}>Website</span>
+              <p className="text-gray-700">{profile.website}</p>
+            </div>
+          ) : null}
+        </div>
+        <p className="text-xs text-gray-400">
+          Edit business identity and taxes in Easy2Bill; the POS reads them here.
+        </p>
+      </div>
+
+      {/* POS-owned operational settings */}
+      <div className={`${SECTION_CARD} space-y-4`}>
+        <h2 className="text-lg font-bold text-gray-900">Register Defaults</h2>
 
         <div className="grid md:grid-cols-2 gap-4">
-          <div>
-            <label className={LABEL_CLASS}>Restaurant Name</label>
-            <input
-              type="text"
-              value={draft.name}
-              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-              className={FIELD_CLASS}
-            />
-          </div>
-
-          <div>
-            <label className={LABEL_CLASS}>Currency</label>
-            <input
-              type="text"
-              value={`${LOCKED_CURRENCY} - US Dollar (locked)`}
-              readOnly
-              disabled
-              className={`${FIELD_CLASS} cursor-not-allowed`}
-            />
-          </div>
-
-          <div>
-            <label className={LABEL_CLASS}>Address</label>
-            <input
-              type="text"
-              placeholder="Street, city, country"
-              value={draft.address}
-              onChange={(event) => setDraft({ ...draft, address: event.target.value })}
-              className={FIELD_CLASS}
-            />
-          </div>
-
-          <div>
-            <label className={LABEL_CLASS}>Phone</label>
-            <input
-              type="text"
-              placeholder="+1 555 000 0000"
-              value={draft.phone}
-              onChange={(event) => setDraft({ ...draft, phone: event.target.value })}
-              className={FIELD_CLASS}
-            />
-          </div>
-
-          <div>
-            <label className={LABEL_CLASS}>Email</label>
-            <input
-              type="email"
-              placeholder="contact@rdzpos.com"
-              value={draft.email}
-              onChange={(event) => setDraft({ ...draft, email: event.target.value })}
-              className={FIELD_CLASS}
-            />
-          </div>
-
           <div>
             <label className={LABEL_CLASS}>Date Format</label>
             <select
@@ -234,6 +229,36 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
                 </option>
               ))}
             </select>
+          </div>
+          <div>
+            <label className={LABEL_CLASS}>Daily Invoice Client</label>
+            {session && !session.devMode && clients.length > 0 ? (
+              <select
+                value={draft.invoiceClient.clientId}
+                onChange={(event) => pickClient(event.target.value)}
+                className={FIELD_CLASS}
+              >
+                <option value="">— none —</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={draft.invoiceClient.clientName}
+                readOnly
+                disabled
+                className={`${FIELD_CLASS} cursor-not-allowed`}
+                placeholder={
+                  session?.devMode
+                    ? "Available when connected to Easy2Bill"
+                    : "No clients found"
+                }
+              />
+            )}
           </div>
         </div>
 
@@ -1083,7 +1108,7 @@ function DataSection() {
   const pendingCount = useSync((s) => s.pendingCount);
   const lastSyncAt = useSync((s) => s.lastSyncAt);
   const [summary, setSummary] = useState({ pending: 0, failed: 0, synced: 0 });
-  const [busy, setBusy] = useState<"export" | "import" | null>(null);
+  const [busy, setBusy] = useState<"export" | "import" | "requeue" | null>(null);
   const [pendingImport, setPendingImport] = useState<{
     fileName: string;
     snapshot: string;
@@ -1176,6 +1201,24 @@ function DataSection() {
     }
   }
 
+  async function requeueFailed() {
+    setBusy("requeue");
+    try {
+      const moved = await pos.outboxRequeueFailed();
+      nudgeSync();
+      refreshSummary();
+      toast.success(
+        moved > 0
+          ? `Requeued ${moved} failed item(s) for sync`
+          : "No failed items to retry",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <section className="space-y-6">
       <div className={SECTION_CARD}>
@@ -1216,6 +1259,23 @@ function DataSection() {
         <p className="text-xs text-gray-400 mb-3">
           Last cloud sync: {lastSyncAt ? new Date(lastSyncAt).toLocaleString() : "never"}
         </p>
+
+        <Button
+          variant="outline"
+          disabled={!desktop || busy !== null || summary.failed === 0}
+          title={
+            summary.failed > 0
+              ? "Re-queue failed sync items (e.g. after a rules fix or outage)"
+              : "No failed items to retry"
+          }
+          onClick={() => void requeueFailed()}
+          className="mb-4 h-auto px-4 py-2 rounded-lg font-bold flex items-center gap-2 text-gray-700 border-gray-200 hover:bg-gray-50 disabled:opacity-50"
+        >
+          <RefreshCw className="w-4 h-4" />
+          {busy === "requeue"
+            ? "Retrying."
+            : `Retry failed sync (${summary.failed})`}
+        </Button>
 
         <div className="grid md:grid-cols-2 gap-3">
           <Button
@@ -1374,6 +1434,7 @@ export function SettingsScreen() {
           {activeTab === "printing" ? (
             <PrintingSection onDirtyChange={markDirty("printing")} />
           ) : null}
+          {activeTab === "templates" ? <TemplatesSection /> : null}
           {activeTab === "connector" ? <ConnectorSection /> : null}
         </div>
       </div>

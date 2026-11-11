@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Minus, Pencil, Plus, RefreshCw } from "lucide-react";
+import { ChefHat, Minus, Pencil, Plus, ReceiptText, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,7 +19,7 @@ import { DEFAULT_IVU_RATES, formatMoney, lineTotalCents, saleTotals } from "@/li
 import { refreshSyncStatus } from "@/lib/register/commitSale";
 import { seedDemoCatalogIfEmpty } from "@/lib/register/demoCatalog";
 import { pos } from "@/lib/tauri";
-import type { CatalogItem, Category, PaymentType, TabRecord } from "@/lib/types";
+import type { CatalogItem, Category, PaymentType, SaleRecord, TabRecord } from "@/lib/types";
 import { useCart } from "@/store/cart";
 import { enabledPaymentMethodList } from "@/lib/settings/model";
 import { useSettings } from "@/store/settings";
@@ -31,6 +31,14 @@ import {
   tableNumberFromLabel,
 } from "@/lib/register/tabs";
 import { loadCategoriesWithSeed } from "@/lib/register/categories";
+import {
+  enqueueCartReceipt,
+  enqueueKitchenTicket,
+  enqueueReceipt,
+  hasUnfiredLines,
+  sendToKitchen,
+} from "@/lib/print/kitchen";
+import { unfiredLines } from "@/lib/print/tickets";
 import { CatalogGrid, localizedItemName } from "./CatalogGrid";
 import { ItemDialog, type ItemDialogResult } from "./ItemDialog";
 import { PaymentDialog } from "./PaymentDialog";
@@ -66,6 +74,9 @@ export function RegisterScreen() {
   const [noteDraft, setNoteDraft] = useState("");
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [committing, setCommitting] = useState(false);
+  const [sendingKitchen, setSendingKitchen] = useState(false);
+  const [printingBill, setPrintingBill] = useState(false);
+  const [lastSale, setLastSale] = useState<SaleRecord | null>(null);
   const [activeTab, setActiveTab] = useState<TabRecord | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
@@ -199,6 +210,12 @@ export function RegisterScreen() {
       clear();
       setPaymentOpen(false);
       setActiveTab(null);
+      setLastSale(result.sale);
+      // Fire any lines never sent to the kitchen so the cook sees the full order.
+      const remainder = unfiredLines(lines);
+      if (remainder.length > 0) {
+        await enqueueKitchenTicket(result.tab, remainder, lines.some((l) => l.fired));
+      }
       toast.success(
         `${result.tab.label} paid · ${result.sale.id.slice(0, 8)}`,
       );
@@ -210,6 +227,57 @@ export function RegisterScreen() {
       );
     } finally {
       setCommitting(false);
+    }
+  }
+
+  async function onSendToKitchen() {
+    if (!session || !activeOpenTab || !activeTab) return;
+    setSendingKitchen(true);
+    try {
+      const result = await sendToKitchen(activeTab, session, lines);
+      if (result.firedCount === 0) {
+        toast.info("Nothing new to send");
+        return;
+      }
+      setLines(lines.map((l) => ({ ...l, fired: true })));
+      setActiveTab(result.tab);
+      toast.success(`Sent ${result.firedCount} item(s) to the kitchen`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSendingKitchen(false);
+    }
+  }
+
+  async function onPrintBill() {
+    if (!session || !activeOpenTab || lines.length === 0) return;
+    setPrintingBill(true);
+    try {
+      await enqueueCartReceipt({
+        storeName: session.companyName ?? "",
+        staffId: session.staffId,
+        lines,
+        subtotalCents: totals.subtotalCents,
+        taxes: totals.taxes,
+        tipCents,
+        totalCents: totals.totalCents,
+        refId: activeTab?.id ?? null,
+      });
+      toast.success("Bill queued for printing");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPrintingBill(false);
+    }
+  }
+
+  async function onPrintLastReceipt() {
+    if (!lastSale || !session) return;
+    try {
+      await enqueueReceipt({ sale: lastSale, storeName: session.companyName ?? "" });
+      toast.success("Receipt queued for printing");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -352,7 +420,7 @@ export function RegisterScreen() {
                 <span className="block text-sm text-gray-500 truncate">{t("tabs.confirmPayTable")}</span>
               ) : null}
             </div>
-            <ScrollArea className="min-h-0 flex-1 flex-1 rounded-lg pb-1 pr-3">
+            <ScrollArea className="min-h-0 flex-1 rounded-lg pb-1 pr-3">
             {lines.length === 0 ? (
               <p className="block py-8 text-center text-gray-400 text-sm italic">
                 {t("register.empty")}
@@ -362,22 +430,25 @@ export function RegisterScreen() {
                 {lines.map((line) => (
                   <div
                     key={line.id}
-                    className="w-full group flex items-center gap-2 rounded-md shadow-sm border-l border-gray-100"
+                    className="flex items-center gap-2 rounded-md border border-gray-100 bg-white p-2 shadow-sm"
                   >
-                    <div className="flex min-w-0 flex-1 flex-col py-2">
-                      <span className="truncate font-bold text-gray-800">{line.name}</span>
-                      <span className="block text-gray-500 text-xs min-h-0 mt-1 flex-shrink-2 min-w-0">
-                        <span className="truncate">{line.modifiers.map((m) => ` + ${m.name}`).join("")}</span>
-                        {line.note ? (
-                          <span className="truncate italic text-gray-600"> · {line.note}</span>
-                        ) : null}
-                      </span>
-                      <span className="flex justify-between gap-2 mt-1 font-bold text-gray-800">
-                        <span className="text-sm">{money(lineTotalCents(line))}</span>
-                        <span className="inline-flex items-center justify-center rounded-md border border-gray-200 bg-gray-100 px-2 text-xs font-bold text-gray-800 shrink-1">x {line.quantity}</span>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <span className="block truncate font-bold text-gray-800">{line.name}</span>
+                      {line.modifiers.length > 0 ? (
+                        <span className="block truncate text-xs text-gray-500">
+                          {line.modifiers.map((m) => `+ ${m.name}`).join("   ")}
+                        </span>
+                      ) : null}
+                      {line.note ? (
+                        <span className="block truncate text-xs italic text-gray-600">
+                          · {line.note}
+                        </span>
+                      ) : null}
+                      <span className="mt-1 text-sm font-bold text-gray-800">
+                        {money(lineTotalCents(line))}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1 rounded-md border border-gray-200 bg-gray-50 h-10 min-w-0 flex-shrink-1">
+                    <div className="flex h-10 shrink-0 items-center gap-1 rounded-md border border-gray-200 bg-gray-50 px-1">
                       <Button
                         variant="ghost"
                         size="icon-sm"
@@ -397,7 +468,9 @@ export function RegisterScreen() {
                       >
                         <Minus className="h-3 w-3" />
                       </Button>
-                      <span className="inline-flex items-center justify-center rounded-md border border-gray-200 bg-gray-100 py-1 text-base font-bold text-gray-800">{line.quantity}</span>
+                      <span className="inline-flex w-8 items-center justify-center text-base font-bold text-gray-800">
+                        {line.quantity}
+                      </span>
                       <Button
                         variant="outline"
                         size="icon-sm"
@@ -464,6 +537,55 @@ export function RegisterScreen() {
               <span>{money(totals.totalCents)}</span>
             </div>
           </div>
+
+          {lastSale && !activeOpenTab && lines.length === 0 ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-green-200 bg-green-50 p-3">
+              <span className="text-sm font-semibold text-green-800 truncate">
+                Paid · {lastSale.id.slice(0, 8)}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  variant="outline"
+                  className="h-auto px-3 py-1.5 rounded-lg text-xs font-bold text-green-700 border-green-200 bg-white hover:bg-green-100 flex items-center gap-1.5"
+                  onClick={() => void onPrintLastReceipt()}
+                >
+                  <ReceiptText className="w-3.5 h-3.5" /> Print receipt
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="h-auto px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 hover:bg-white"
+                  onClick={() => setLastSale(null)}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {activeOpenTab && lines.length > 0 ? (
+            <div className="flex gap-2">
+              {hasUnfiredLines(activeTab, lines) ? (
+                <Button
+                  variant="outline"
+                  className="min-w-0 flex-1 py-2.5 rounded-lg border-gray-200 text-sm font-semibold flex items-center justify-center gap-2 hover:bg-gray-50"
+                  disabled={sendingKitchen || committing || paymentOpen}
+                  onClick={() => void onSendToKitchen()}
+                >
+                  <ChefHat className="w-4 h-4 text-orange-500" />
+                  {sendingKitchen ? "Sending." : "Send to Kitchen"}
+                </Button>
+              ) : null}
+              <Button
+                variant="outline"
+                className="min-w-0 flex-1 py-2.5 rounded-lg border-gray-200 text-sm font-semibold flex items-center justify-center gap-2 hover:bg-gray-50"
+                disabled={printingBill || committing || paymentOpen || sendingKitchen}
+                onClick={() => void onPrintBill()}
+              >
+                <ReceiptText className="w-4 h-4 text-orange-500" />
+                {printingBill ? "Printing." : "Print Bill"}
+              </Button>
+            </div>
+          ) : null}
 
           <Button
             className="w-full py-3 rounded-lg bg-orange-500 text-white text-sm font-semibold leading-none whitespace-normal hover:bg-orange-600 shadow-lg transition active:scale-95"

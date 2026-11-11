@@ -143,6 +143,7 @@ export interface InventoryItem {
   quantity: number;
   minThreshold: number;
   active: boolean;
+  unitCostCents: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -156,6 +157,9 @@ export interface StockMovement {
   reason: string;
   note?: string | null;
   staffId?: string | null;
+  unitCostCents: number;
+  vendor?: string | null;
+  expenseCategory?: string | null;
   createdAt: string;
 }
 
@@ -224,7 +228,7 @@ export interface InvoiceLink {
   createdAt: string;
 }
 
-export const PRINT_JOB_KINDS = ["kitchen", "zreport", "test"] as const;
+export const PRINT_JOB_KINDS = ["kitchen", "zreport", "receipt", "test"] as const;
 export type PrintJobKind = (typeof PRINT_JOB_KINDS)[number];
 
 export type PrintJobStatus = "pending" | "sending" | "sent" | "failed" | "canceled";
@@ -245,4 +249,32 @@ export interface PrinterConfig {
   host: string;
   port: number;
   width: number;
+}
+
+export interface InventoryValuation {
+  inventoryValueCents: number;
+  purchasesValueCents: number;
+  wasteValueCents: number;
+}
+
+export interface CountLine {
+  itemId: string;
+  quantity: number;
+  unitCostCents: number;
+  lineValueCents: number;
+}
+
+export interface InventoryCount {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  openingValueCents: number;
+  purchasesValueCents: number;
+  wasteValueCents: number;
+  closingValueCents: number;
+  cogsCents: number;
+  counted: CountLine[];
+  staffId?: string | null;
+  expenseId?: string | null;
+  createdAt: number;
 }

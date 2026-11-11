@@ -12,6 +12,7 @@ export const POS_COLLECTIONS = {
   dailySummaries: "posDailySummaries",
   invoiceLinks: "posInvoiceLinks",
   invoices: "invoices",
+  expenses: "expenses",
   settings: "posSettings",
   categories: "posCategories",
   inventory: "posInventory",

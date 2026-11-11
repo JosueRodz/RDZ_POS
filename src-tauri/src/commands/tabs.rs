@@ -415,4 +415,14 @@ mod tests {
         upsert_tab_conn(&conn, &test_tab("tab-full", "open")).unwrap();
         assert!(cancel_tab_conn(&conn, "tab-full").is_err());
     }
+
+    #[test]
+    fn fired_flag_round_trips_through_lines_json() {
+        let conn = test_conn();
+        let mut tab = test_tab("tab-fired", "open");
+        tab.lines[0].fired = true;
+        upsert_tab_conn(&conn, &tab).unwrap();
+        let loaded = get_tab_conn(&conn, "tab-fired").unwrap().unwrap();
+        assert!(loaded.lines[0].fired);
+    }
 }

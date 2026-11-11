@@ -300,8 +300,8 @@ pub fn import_snapshot_conn(conn: &Connection, raw: &str) -> Result<ImportCounts
         tx.execute(
             "INSERT INTO inventory_items
                (id, sku, name, name_es, category_id, unit, quantity, min_threshold,
-                active, updated_at, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                active, unit_cost_cents, updated_at, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 item.id,
                 item.sku,
@@ -312,6 +312,7 @@ pub fn import_snapshot_conn(conn: &Connection, raw: &str) -> Result<ImportCounts
                 item.quantity,
                 item.min_threshold,
                 item.active as i64,
+                item.unit_cost_cents,
                 item.updated_at,
                 item.created_at,
             ],
@@ -322,8 +323,9 @@ pub fn import_snapshot_conn(conn: &Connection, raw: &str) -> Result<ImportCounts
     for movement in &data.stock_movements {
         tx.execute(
             "INSERT INTO stock_movements
-               (id, item_id, kind, quantity, unit, reason, note, staff_id, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+               (id, item_id, kind, quantity, unit, reason, note, staff_id,
+                unit_cost_cents, vendor, expense_category, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 movement.id,
                 movement.item_id,
@@ -333,6 +335,9 @@ pub fn import_snapshot_conn(conn: &Connection, raw: &str) -> Result<ImportCounts
                 movement.reason,
                 movement.note,
                 movement.staff_id,
+                movement.unit_cost_cents,
+                movement.vendor,
+                movement.expense_category,
                 movement.created_at,
             ],
         )

@@ -238,6 +238,8 @@ pub struct InventoryItem {
     #[serde(default = "default_true")]
     pub active: bool,
     #[serde(default)]
+    pub unit_cost_cents: i64,
+    #[serde(default)]
     pub created_at: i64,
     #[serde(default)]
     pub updated_at: i64,
@@ -256,7 +258,42 @@ pub struct StockMovement {
     pub note: Option<String>,
     #[serde(default)]
     pub staff_id: Option<String>,
+    #[serde(default)]
+    pub unit_cost_cents: i64,
+    #[serde(default)]
+    pub vendor: Option<String>,
+    #[serde(default)]
+    pub expense_category: Option<String>,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CountLine {
+    pub item_id: String,
+    pub quantity: f64,
+    pub unit_cost_cents: i64,
+    pub line_value_cents: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryCount {
+    pub id: String,
+    pub period_start: String,
+    pub period_end: String,
+    pub opening_value_cents: i64,
+    pub purchases_value_cents: i64,
+    pub waste_value_cents: i64,
+    pub closing_value_cents: i64,
+    pub cogs_cents: i64,
+    #[serde(default)]
+    pub counted: Vec<CountLine>,
+    #[serde(default)]
+    pub staff_id: Option<String>,
+    #[serde(default)]
+    pub expense_id: Option<String>,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

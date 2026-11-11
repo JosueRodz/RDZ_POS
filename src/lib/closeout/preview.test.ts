@@ -177,6 +177,7 @@ describe("computePreview", () => {
 describe("buildDailyInvoiceDraft", () => {
   const stamps = {
     invoiceId: "INV20261105-TERM-0001",
+    invoiceNumber: "INV20261105-TERM-0001",
     closeoutId: "clo-1",
     businessDate: DAY,
     companyId: "comp",
@@ -184,11 +185,13 @@ describe("buildDailyInvoiceDraft", () => {
     terminalId: "term",
     locationId: "loc",
     staffId: "staff",
+    clientId: "cli-rdz",
+    clientName: "RDZ POS",
     createdAt: `${DAY}T20:00:00.000Z`,
     paidAt: `${DAY}T20:00:00.000Z`,
   };
 
-  it("aggregates one line per payment method and excludes tips from total", () => {
+  it("aggregates one item per payment method and excludes tips from total", () => {
     const draft = buildDailyInvoiceDraft(
       [
         sale("s1", "cash", 10000, 1000, 500),
@@ -198,13 +201,16 @@ describe("buildDailyInvoiceDraft", () => {
       stamps,
     );
     expect(draft.saleIds).toEqual(["s1", "s2", "s3"]);
-    expect(draft.lines).toHaveLength(2);
-    expect(draft.lines[0].name).toBe("Cash sales (2 transactions)");
-    expect(draft.lines[0].unitPrice).toBe(150); // 10000 + 5000 cents, no tax/tip
+    expect(draft.items).toHaveLength(2);
+    expect(draft.items[0].description).toBe("Cash sales (2 transactions)");
+    expect(draft.items[0].unitPrice).toBe(150); // 10000 + 5000 cents, no tax/tip
+    expect(draft.clientId).toBe("cli-rdz");
+    expect(draft.issueDate).toBe(DAY);
+    expect(draft.dueDate).toBe(DAY);
     expect(draft.subtotal).toBe(350);
     expect(draft.taxAmount).toBe(35);
     expect(draft.tip).toBe(5);
-    expect(draft.total).toBe(385);
+    expect(draft.totalAmount).toBe(385);
     expect(draft.status).toBe("paid");
     expect(draft.type).toBe("daily-summary");
   });
@@ -215,12 +221,12 @@ describe("buildDailyInvoiceDraft", () => {
       stamps,
     );
     expect(draft.taxes).toHaveLength(1);
-    expect(draft.taxes[0].amountCents).toBe(300);
+    expect(draft.taxes[0].amount).toBe(3);
   });
 
-  it("produces no lines for an empty day", () => {
+  it("produces no items for an empty day", () => {
     const draft = buildDailyInvoiceDraft([], stamps);
-    expect(draft.lines).toEqual([]);
-    expect(draft.total).toBe(0);
+    expect(draft.items).toEqual([]);
+    expect(draft.totalAmount).toBe(0);
   });
 });

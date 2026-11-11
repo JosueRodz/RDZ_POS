@@ -167,6 +167,15 @@ so retries cannot create duplicates. Proposed rules below scope POS access to it
 own company subtree and to `counters/invoiceSequences` while leaving other
 Easy2Bill permissions intact.
 
+> **Use `docs/easy2bill-firestore.rules` (ready to merge) over the illustrative
+> block below.** The example patterns here (`saleId.matches('S.*')`,
+> `staffId.matches('s-*')`, etc.) do **not** match what the POS actually writes —
+> sales and staff use raw UUIDs and categories use seeded ids like `mains`, so
+> prefix rules reject valid writes. The ready file scopes purely by the
+> `companies/{companyId}` path plus membership (`users/{uid}.companyId`) and
+> enforces append-only where it matters. Invoice sequence is a local SQLite
+> counter, so no `counters/invoiceSequences` rule is required.
+
 POS business-profile edits use `setDoc(..., { merge: true })` on the root
 `companies/{companyId}` document. Easy2Bill must allow the POS role to update only
 its owned fields (`name`, `address`, `phone`, `email`, `taxes`) without removing

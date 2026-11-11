@@ -267,6 +267,20 @@ pub fn get_invoice_link(
     get_invoice_link_conn(&conn, &sale_id)
 }
 
+/// All sale ids already linked to an invoice (local ledger). Used by the close
+/// flow to compute the still-unlinked subset for a supplemental invoice.
+#[tauri::command]
+pub fn list_invoiced_sale_ids(state: State<'_, DbState>) -> Result<Vec<String>, String> {
+    let conn = super::lock_conn(&state)?;
+    let mut stmt = conn
+        .prepare("SELECT sale_id FROM invoice_links")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

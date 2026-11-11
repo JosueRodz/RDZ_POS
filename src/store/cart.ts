@@ -38,6 +38,7 @@ export const useCart = create<CartState>((set) => ({
           taxable: item.taxable,
           modifiers,
           note,
+          fired: false,
         },
       ],
     })),

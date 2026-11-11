@@ -21,6 +21,7 @@ const OUTBOX_ROUTES: Record<string, OutboxRoute> = {
   posCatalog: { kind: "subcollection" },
   posInvoiceLinks: { kind: "subcollection" },
   invoices: { kind: "subcollection" },
+  expenses: { kind: "subcollection" },
   posStaff: { kind: "subcollection" },
   posSettings: { kind: "subcollection" },
   posCategories: { kind: "subcollection" },

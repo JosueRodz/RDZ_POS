@@ -4,6 +4,8 @@ import type {
   Category,
   CloseoutRecord,
   InventoryItem,
+  InventoryValuation,
+  InventoryCount,
   InvoiceLink,
   OutboxEntry,
   PrintJob,
@@ -72,9 +74,31 @@ export const pos = {
     reason: string;
     note?: string | null;
     staffId?: string | null;
+    unitCostCents?: number | null;
+    vendor?: string | null;
+    expenseCategory?: string | null;
   }) => invoke<InventoryItem>("adjust_stock", input),
   listStockMovements: (itemId?: string | null, limit?: number) =>
     invoke<StockMovement[]>("list_stock_movements", { itemId, limit }),
+  inventoryValuation: (start?: string | null, end?: string | null) =>
+    invoke<InventoryValuation>("inventory_valuation", { start, end }),
+  createInventoryCount: (input: {
+    periodStart: string;
+    periodEnd: string;
+    staffId?: string | null;
+    items: { itemId: string; quantity: number }[];
+  }) => invoke<InventoryCount>("create_inventory_count", { input }),
+  listInventoryCounts: (limit?: number) =>
+    invoke<InventoryCount[]>("list_inventory_counts", { limit }),
+  postCountExpenses: (
+    countId: string,
+    cogs: Record<string, unknown>,
+    waste?: Record<string, unknown> | null,
+  ) =>
+    invoke<{ cogsExpenseId: string; wasteExpenseId: string | null }>(
+      "post_count_expenses",
+      { countId, cogs, waste },
+    ),
 
   listReservations: (status?: string | null, tableNumber?: number | null) =>
     invoke<ReservationRecord[]>("list_reservations", { status, tableNumber }),
@@ -105,12 +129,14 @@ export const pos = {
     invoke<InvoiceLink>("invoice_sale", { saleId, createdAt }),
   getInvoiceLink: (saleId: string) =>
     invoke<InvoiceLink | null>("get_invoice_link", { saleId }),
+  listInvoicedSaleIds: () => invoke<string[]>("list_invoiced_sale_ids"),
 
   outboxPending: (limit?: number) => invoke<OutboxEntry[]>("outbox_pending", { limit }),
   outboxMarkSynced: (ids: number[]) => invoke<number>("outbox_mark_synced", { ids }),
   outboxMarkFailed: (id: number, error: string) =>
     invoke<void>("outbox_mark_failed", { id, error }),
   outboxSummary: () => invoke<OutboxSummary>("outbox_summary"),
+  outboxRequeueFailed: () => invoke<number>("outbox_requeue_failed"),
 
   saveSettings: (settings: Record<string, unknown>) =>
     invoke<void>("save_settings", { settings }),

@@ -1,9 +1,9 @@
 # RDZ POS - Implementation Progress & Decisions
 
-_Last updated: 2026-11-05_
+_Last updated: 2026-11-06_
 _Purpose: Structured reference for what is implemented, which decisions are locked, what is UI-only, and what remains open._
 _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
-`printer-plan.md`, `scaffold-plan.md`, `pos-easy2bill-integration.md`, `open-source-tool-stack-map.md`._
+`printer-plan.md`, `templates-plan.md`, `inventory-cogs-plan.md`, `scaffold-plan.md`, `pos-easy2bill-integration.md`, `open-source-tool-stack-map.md`, `sessions.md`._
 
 ## 1. Status Summary
 
@@ -19,13 +19,15 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
 | Staff management UI | Done | Manager-only CRUD with PIN set/reset, first-login PIN, status changes, search/filter/sort/refresh |
 | Inventory/catalog UI | Done | Stock tab with movements/adjust/waste and Menu Items tab with full catalog CRUD |
 | Table management UI | Done | Multi-tab picker, takeout lane, filters, void/cancel flows, Register tab-driven, reservations (seat/cancel/no-show/overdue) |
-| Reports dashboard | Done with fallback | Real local sales when available; generated sample data otherwise |
-| Settings UI | Done | Per-section saves, profile merge outbox, operational settings, taxes, table count guard, payment toggles, category CRUD |
+| Reports dashboard | Done | Real local sales; sample data only in dev mode; CSV export; per-sale Receipt print; sales awaiting the daily invoice show "Pending close" |
+| Settings UI | Done | Read-only business profile from Easy2Bill; POS-owned operational settings (taxes, table count, date format, footer, payment toggles, invoice client), category CRUD, snapshot export/import, retry-failed sync |
 | Data tools | Done | Versioned snapshot export/import with native dialogs, validation, PIN preservation, outbox clear |
 | Easy2Bill connector | Done | Settings > Connector + first-run wizard: projectId auto-discovery, environment targets, terminal account sign-in, restart-to-apply |
 | Closeout/reversals | Done (close flow) | Transactional close_day: open-tab guard, append-only closeouts, variance + reason, Daily Summary Invoice on first close; reversals list view remains minimal |
-| Printing | Planned | ESC/POS network kitchen tickets + Z-report; tracked in `printer-plan.md` (P1-P4) |
-| Production Firestore rules | Deferred | Must be added in the Easy2Bill repo |
+| Printing | Done (P1-P4) | Network ESC/POS kitchen tickets, receipts, and Z-report via a durable queue + Settings > Printing; real-printer checklist remains manual |
+| Ticket templates | Done | Settings > Templates: per-kind header/footer + field toggles, live preview, reset; cashier shown by name; `templates-plan.md` (T1-T3) |
+| Inventory costing / COGS | Done | Periodic-count COGS (opening + purchases - closing - waste) posted to Easy2Bill as COGS + Waste expenses; purchases kept as a POS-only asset; unit cost + vendor/category on receiving; Stock Count flow. `inventory-cogs-plan.md` (I1-I5) |
+| Production Firestore rules | Deployed | `pos*` + invoice rules live on `easybill-6cb8a` (company-path + membership scoping); source kept at `docs/easy2bill-firestore.rules` and merged into the Easy2Bill repo `firestore.rules` |
 
 ## 2. Tech Stack
 
@@ -101,11 +103,20 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
 1. Sales accumulate unlinked during the day (Reports shows them as "Pending close").
 2. `close_day` runs at register close: after the open-tab guard it appends the
    closeout and, on the first close of a terminal/day, posts one Daily Summary
-   Invoice (`INV{YYYYMMDD}-{seq}`) with per-payment lines and exact taxes.
-3. Rust allocates the invoice sequence in SQLite `kv`, injects id/closeoutId/
-   saleIds, and enqueues `invoices` plus one `posInvoiceLinks/{saleId}` per
-   sale in the same transaction.
-4. Re-closes append audit closeouts only; already-linked sales are never
+   Invoice with per-payment lines and exact taxes.
+3. The invoice is emitted in **Easy2Bill's `Invoice` shape** so it actually
+   appears in Easy2Bill's invoice list (which filters `where userId == <uid>`
+   and `orderBy('issueDate','desc')`): `invoiceNumber`, `issueDate`/`dueDate`
+   (= business date), `clientId`/`clientName` (chosen in Settings > General),
+   `items[]`, `subtotal`, `taxAmount`, `taxes[{name,percentage,amount}]`,
+   `totalAmount`, `status: paid`, `userId`. Tips are metadata only, excluded
+   from the total.
+4. Rust injects the deterministic `id`/`invoiceNumber` from the local counter,
+   `closeoutId`, and `saleIds`, and enqueues `invoices` plus one
+   `posInvoiceLinks/{saleId}` per sale in the same transaction.
+5. Re-closes post a **supplemental invoice** covering only the day's still-
+   unlinked sales (so late same-day sales are never stranded); a re-close with
+   no new unlinked sales posts no invoice. Already-linked sales are never
    re-invoiced. Per-sale invoice creation was removed from the UI.
 
 ### Tables
@@ -152,19 +163,30 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
 | 2026-11-05 | Payment polish | Removed inline payment method row; silent debounced background tab sync stops payment-area flicker |
 | 2026-11-05 | Reservations | Phase 5: reservation create/edit dialog, conflict warn-and-allow, overdue badge, seat-to-tab with occupied warning (exactly one tab), cancel/no-show, booked-only filtering |
 | 2026-11-05 | Data tools | Phase 6: tauri dialog/fs plugins, versioned snapshot export (no PIN hashes/outbox), validated transactional import preserving local PINs and clearing outbox, native-dialog export/import UI with confirmation |
-| 2026-11-05 | Hardening | Phase 7: emulator roundtrip extended to all outbox routes (all PASS); Vitest suites for stock status, settings model, date format, manager PIN; docs closed out with follow-ups |`r`n| 2026-11-05 | Closeout K1-K2 | Close-the-day: preview math + kv float/threshold; Rust ``close_day`` (atomic closeout + first-close Daily Summary Invoice + per-sale links); rebuilt CloseoutScreen with variance/reason flow; Close nav item |`r`n| 2026-11-05 | Closeout K3 | Per-sale invoice UI removed (Register panel, Reports action, `invoiceSale.ts` + test); Reports sales show Invoiced/Pending close status; docs synced to daily-invoice model |
+| 2026-11-05 | Hardening | Phase 7: emulator roundtrip extended to all outbox routes (all PASS); Vitest suites for stock status, settings model, date format, manager PIN; docs closed out with follow-ups |
+| 2026-11-05 | Closeout K1-K2 | Close-the-day: preview math + kv float/threshold; Rust `close_day` (atomic closeout + first-close Daily Summary Invoice + per-sale links); rebuilt CloseoutScreen with variance/reason flow; Close nav item |
+| 2026-11-05 | Closeout K3 | Per-sale invoice UI removed (Register panel, Reports action, `invoiceSale.ts` + test); Reports sales show Invoiced/Pending close status; docs synced to daily-invoice model |
 | 2026-11-05 | Polish pass | Reversals screen rebuilt (filter chips, type badges, reasons, formatting); Reports demo data gated to dev mode + wider invoice-link loading; overdue logic extracted to `lib/reservations/status.ts` with tests; stale StaffScreen.bak removed |
 | 2026-11-05 | Printer plan | Created `docs/printer-plan.md`: network ESC/POS kitchen tickets (incremental firing, durable queue, Settings > Printing) + manual Z-report; implementation not started |
 | 2026-11-05 | Integration fix | `invoices` entity type added to the outbox route map; emulator roundtrip now verifies invoices + posInvoiceLinks exactly-once mapping |
+| 2026-11-06 | Printer P1-P2 | `printing/escpos.rs` + `printing/tcp.rs`, V3 `print_jobs` queue + commands (claim/backoff/reprint/cancel/config), `CartLine.fired`, `lib/print/worker.ts` + AppShell, Settings > Printing (config, Test Print, queue UI) |
+| 2026-11-06 | Printer P3 | `lib/print/tickets.ts` + `kitchen.ts`: Send to Kitchen (incremental), auto-print unfired on pay, Print Z on closeout |
+| 2026-11-06 | Ticket templates | Templates plan + T1-T3: `templates.ts`/`templates-store.ts`/`staff.ts`, template-driven kitchen/receipt/report renderers, Settings > Templates editor (preview, toggles, reset), Reports Print receipt, cashier name not id |
+| 2026-11-06 | Inventory COGS I1-I5 | Unit cost + vendor/category on receiving (V4); `inventory_valuation` (on-hand/purchases/waste); Stock Count + `inventory_counts` (V5) computing COGS = opening + purchases − closing − waste; `post_count_expenses` emits COGS + Waste to `companies/{cid}/expenses` (append-only, double-post blocked); purchases POS-only; emulator `expenses` route (17/17) |
 | 2026-11-05 | Connector plan | Created `docs/connector-plan.md`: in-app Easy2Bill connector (projectId auto-discovery + account, restart-to-apply, manager-only tab, first-run wizard); implementation not started |
 | 2026-11-05 | Closeout plan | Created `docs/closeout-plan.md`: close-the-day flow (expected cash from sales - payouts + float, counted entry, variance threshold + reason, open-tab block, append-only re-close, Close nav); implementation not started |
 | 2026-11-05 | Connector C1-C5 | Implemented connector end to end: runtime config plumbing (`connector:v1`, discovery, emulator from config), Settings > Connector tab (status/backend/account), terminal sign-in lifecycle with friendly errors + disconnect, first-run wizard; emulator roundtrip extended with connector read contract (16 checks PASS) |
+| 2026-11-06 | Firestore rules artifact | Authored `docs/easy2bill-firestore.rules` (merge snippet): company-path + membership scoping (no id-prefix matches, which would reject the app's UUID/seeded ids), append-only sales/reversals/closeouts/movements/links, mutable tabs/catalog/staff/inventory/reservations, categories delete for tombstones, company-root read+update for the profile merge; corrected the §9 example caveat in the integration doc. Deploy in the Easy2Bill project, not from this app |
+| 2026-11-06 | Rules deployed | Merged the `pos*` matches into `C:\Users\josue\Design\WebApps\Easy2Bill\firestore.rules` (reused existing `isCompanyMember` helper; `invoices` already covered) and deployed to production `easybill-6cb8a` via `firebase deploy --only firestore:rules`. Resolves the `permission-denied` sync failures; `failed` outbox backlog still needs requeue |
+| 2026-11-06 | Settings ownership + invoice fix | General business profile is now a read-only mirror of Easy2Bill's company doc (POS stops writing it); taxes + a new daily-invoice client picker moved into POS operational settings. Daily invoice re-emitted in Easy2Bill's `Invoice` shape (`userId`, `issueDate`, `dueDate`, `invoiceNumber`, `clientId/clientName`, `items`, `totalAmount`, `taxes[].amount`, `status`) so it actually appears in the invoice list. Added a "Retry failed sync" button (requeues exhausted outbox rows) |
+| 2026-11-06 | Supplemental invoices | Re-close posts a supplemental invoice for the day's still-unlinked sales (was first-close-only), so late same-day sales are never stranded. New `list_invoiced_sale_ids` command + binding; `close_day` invoices the delta with a new seq. PIN pads (login, staff gate, manager auth) accept keyboard digits/backspace/Enter | `cargo test` 77; `npm test` 124; `npm run build` passes |
+| 2026-11-06 | Inventory COGS plan | Created `docs/inventory-cogs-plan.md`: periodic-count COGS (opening + purchases - closing - waste) posted to Easy2Bill as expenses; purchases kept as a POS-only asset; vendor/category via Easy2Bill pickers; append-only corrective expenses. Implementation not started (I1-I5) |
 
 ## 6. UI Implementation
 
 ### App shell and navigation
 
-- Left rail navigation with route links: Tables, Orders, Inventory, Reports, Staff, Settings.
+- Left rail navigation with route links: Tables, Orders, Inventory, Reports, Close, Staff, Settings.
 - Dashboard entry has been removed.
 - Default landing after login and on launch is `/tabs`.
 - Staff and Settings are manager-only in both navigation and routing.
@@ -173,13 +195,11 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
 
 ### Staff Management (`/staff`)
 
-- Template-style staff table with Name, Role, Department, Status, Actions.
-- Real staff rows read from `pos.listStaff()`.
-- Placeholder Department, Joined date, and some IDs.
-- Search, status filters, and sort controls are presentational.
-- View/Edit/Add/Deactivate/Reactivate modal flows are UI previews only.
-- Header table clipping fixed with top padding and first/last column spacing.
-- Footer removed because it was not part of the template.
+- Template-style staff table with Name, Role, Status, and a PIN-set indicator; manager-only.
+- Real CRUD via `pos.listStaff` / `pos.upsertStaff`: add, edit name/role, set or reset PIN, deactivate/reactivate; list refreshes after each write.
+- Guards: cannot deactivate yourself or the last active manager (UI + Rust).
+- Search, All/Active/Inactive filters, sort, and refresh are functional.
+- Header table clipping fixed with proper cell padding and a scroll wrapper.
 
 ### Inventory / Catalog (`/catalog`)
 
@@ -218,20 +238,24 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
 
 ### Settings (`/settings`)
 
-- Client-side tabs: General, Tables, Menu, Payments, Data.
+- Client-side tabs: General, Tables, Menu, Payments, Data, Printing, Templates, Connector.
 - Staff tab removed; staff management lives in the dedicated Staff screen.
-- General saves the business profile (name, address, phone, email, editable tax
-  component list) via merge outbox and operational settings (date format,
-  receipt footer) to `settings:v1` + `posSettings`; currency locked to USD.
+- General shows the business profile (name, email, phone, address, website,
+  currency) as a **read-only mirror of Easy2Bill's `companies/{companyId}`**;
+  the POS no longer edits or writes it. Editable here are the POS-owned
+  operational settings: tax components (stored in `posSettings`), date format,
+  receipt footer, and the **daily-invoice client picker** (lists Easy2Bill
+  clients, stores `invoiceClient`). Currency locked to USD.
 - Tables section saves table count with `persistTableCount` and blocks
   reductions while open tabs or active reservations use higher tables.
 - Menu section performs real category CRUD with reorder and guarded delete.
 - Payments section toggles enabled methods (at least one required); disabled
   methods are hidden in Register and PaymentDialog.
-- Data section shows real outbox stats; versioned snapshot export/import via
-  native dialogs (import validates version/schema, confirms before replacing,
-  preserves local PINs by staff id, and clears the outbox without replaying
-  cloud sync); no reset option exists.
+- Data section shows real outbox stats, a **Retry failed sync** button
+  (re-queues exhausted `failed` outbox rows), and versioned snapshot
+  export/import via native dialogs (import validates version/schema, confirms
+  before replacing, preserves local PINs by staff id, clears the outbox without
+  replaying cloud sync); no reset option exists.
 - Per-section dirty tracking, Last saved indicator, and discard warning.
 - Default tip removed from the settings model and UI.
 
@@ -252,6 +276,40 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
 - Saved connector lives in kv `connector:v1`; password is never persisted.
   Tracked in `connector-plan.md` (C1-C5 complete; GUI live sign-in check
   pending).
+
+### Printing & Templates (`/settings` > Printing / Templates)
+
+- Network ESC/POS over TCP 9100. `printing/escpos.rs` renders plain-ASCII
+  tickets (double-size header, bold, rules, cut; Spanish accents stripped);
+  `printing/tcp.rs` delivers with connect/write timeouts.
+- Durable `print_jobs` queue (V3 migration) with outbox-style backoff,
+  claim-next, reprint, cancel; `lib/print/worker.ts` polls and auto-stops when
+  no printer is configured. Settings > Printing: host/port/width, Test Print,
+  queue UI.
+- Kitchen tickets fire incrementally via a per-line `fired` flag ("Send to
+  Kitchen" + auto-print unfired remainder on pay). Customer receipts print
+  manually from the Register (pre-payment "Print Bill" and a post-payment
+  "Print receipt" panel) and from a Reports per-sale button; never automatic.
+  Z-report prints on demand from closeout history.
+- Templates (`lib/print/templates.ts`, kv `templates:v1`) drive all three
+  ticket types: per-kind header/footer text + field toggles, live preview,
+  reset-to-default, built-in defaults for fresh terminals. Cashier is shown by
+  name (roster lookup), never the long id. Tracked in `printer-plan.md`
+  (P1-P3; P4 real-printer checklist) and `templates-plan.md` (T1-T3).
+
+### Inventory costing / COGS (`/catalog` > Stock)
+
+- Receiving stock captures a **unit cost + vendor + cost category**; the item's
+  last unit cost updates on receipt (V4). Waste captures a unit cost.
+- Stock tab shows **Inventory value / Purchased (month) / Waste (month)** via
+  `inventory_valuation` (POS-only asset view; nothing synced here).
+- **Stock Count** dialog records a physical count and computes
+  **`COGS = opening + purchases − closing − waste`** (opening = prior count's
+  closing) into an `inventory_counts` row (V5).
+- **Post COGS to Easy2Bill** emits a `companies/{cid}/expenses` COGS expense
+  (+ Waste expense if any) via the outbox, marked append-only (double-post
+  blocked). Purchases themselves stay POS-only. Tracked in
+  `inventory-cogs-plan.md` (I1-I5).
 
 ### Login and PIN
 
@@ -300,14 +358,14 @@ wired end to end via the UI wiring plan Phases 0-7.
 
 ## 8. Verification Status
 
-Last verified 2026-11-05 (closeout K4 hardening):
+Last verified 2026-11-06 (inventory COGS I5 hardening):
 
 | Check | Result |
 |---|---|
-| `npm test` | 16 files passed, 106 tests passed |
-| `cargo test --quiet` | 63 passed, 0 failed |
+| `npm test` | 19 files passed, 124 tests passed |
+| `cargo test --quiet` | 81 passed, 0 failed |
 | `npm run build` | Passed (`tsc && vite build`) |
-| `npm run test:emulator` | 16 checks PASS: all outbox routes (sales, tabs, reversals, catalog, staff, settings, categories, inventory, movements, reservations, invoices, posInvoiceLinks), company merge, tombstone delete, connector read contract (`users/{uid}.companyId`, company profile, roster) |
+| `npm run test:emulator` | 17 checks PASS: all outbox routes (sales, tabs, reversals, catalog, staff, settings, categories, inventory, movements, reservations, invoices, posInvoiceLinks, expenses), company merge, tombstone delete, connector read contract (`users/{uid}.companyId`, company profile, roster) |
 
 Known build warning: the main JS chunk exceeds 500 kB after minification. No action taken yet; code splitting is a future improvement.
 
@@ -319,8 +377,9 @@ Known build warning: the main JS chunk exceeds 500 kB after minification. No act
   QA checklist in `ui-wiring-plan.md` section 9 and the connector GUI sign-in
   against a live backend (`connector-plan.md` C5).
 - Add richer closeout and reversal presentation if needed.
-- Port the section-9 Firestore rules into the Easy2Bill repo before real
-  Firestore deployment.
+- Done: `pos*` Firestore rules deployed to `easybill-6cb8a`. Remaining: requeue
+  the outbox rows already stuck at `failed` (max retries exhausted) so the
+  backlog resyncs once the app runs the worker.
 
 ### Reports
 
@@ -333,7 +392,8 @@ Known build warning: the main JS chunk exceeds 500 kB after minification. No act
 ### Platform / infrastructure
 
 - Add production POS rules in the Easy2Bill repo before live Firestore use.
-- Implement ESC/POS printing (USB/network).
+- ESC/POS network printing is implemented; remaining: USB transport, automatic
+  receipt printing, cash-drawer kick, and the real-printer checklist.
 - Add auto-updater.
 - Add multi-location and multi-register UI when needed; data stamps already exist.
 - Re-run emulator round-trip verification after future sync changes.
@@ -396,5 +456,6 @@ Known build warning: the main JS chunk exceeds 500 kB after minification. No act
 - `docs/ui-wiring-plan.md`: approved UI decisions, phases, and progress tracker.
 - `docs/scaffold-plan.md`: milestone plan and progress log.
 - `docs/pos-easy2bill-integration.md`: architecture rules and Firestore rules proposal.
+- `docs/easy2bill-firestore.rules`: ready-to-merge production Firestore rules snippet (deploy in the Easy2Bill repo).
 - `docs/open-source-tool-stack-map.md`: stack context.
 - `docs/UI Templates/`: Staff, Inventory, Tables, Settings, and User Auth templates.

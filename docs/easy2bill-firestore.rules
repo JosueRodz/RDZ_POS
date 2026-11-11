@@ -1,0 +1,67 @@
+// RDZ POS — production Firestore rules (MERGE SNIPPET, not a full file)
+//
+// HOW TO USE: add the `pos*` / `invoices` / company-root matches below INSIDE
+// the existing `match /databases/{database}/documents { ... }` block of the
+// Easy2Bill repo's firestore.rules. Do NOT replace that file wholesale — it
+// already governs users/clients/invoices. Then:
+//     firebase deploy --only firestore:rules   (run in the Easy2Bill project)
+//
+// Design notes:
+// - Security boundary = the companies/{companyId} path + the signer's company
+//   membership (users/{uid}.companyId). We deliberately do NOT match on id
+//   prefixes: the POS generates raw UUIDs for sales/staff and arbitrary ids
+//   for categories (seeded from catalog), so prefix rules would reject valid
+//   writes.
+// - Append-only collections (sales, reversals, closeouts, stock movements,
+//   invoice links) allow create + read but no update/delete.
+// - Tabs are mutable until terminal (paid/voided/cancelled is enforced in the
+//   app; rules just allow create/update/read).
+// - Categories allow delete (the sync worker deletes on __delete tombstones).
+// - The company root doc is read + update so the POS can merge its owned
+//   fields (name/address/phone/email/taxes); tighten to a field allowlist if
+//   you prefer (see note at the bottom).
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // A signer may act on a company only if their user doc points at it.
+    function isMemberOf(companyId) {
+      return request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.companyId == companyId;
+    }
+
+    match /companies/{companyId} {
+      // Company root: POS reads it and merges its owned fields.
+      allow read, update: if isMemberOf(companyId);
+
+      // Append-only POS records
+      match /posSales/{id}            { allow read, create: if isMemberOf(companyId); }
+      match /posReversals/{id}        { allow read, create: if isMemberOf(companyId); }
+      match /posCloseouts/{id}        { allow read, create: if isMemberOf(companyId); }
+      match /posStockMovements/{id}   { allow read, create: if isMemberOf(companyId); }
+      match /posInvoiceLinks/{saleId} { allow read, create: if isMemberOf(companyId); }
+
+      // Mutable POS records
+      match /posTabs/{id}             { allow read, create, update: if isMemberOf(companyId); }
+      match /posCatalog/{id}          { allow read, create, update: if isMemberOf(companyId); }
+      match /posStaff/{id}            { allow read, create, update: if isMemberOf(companyId); }
+      match /posInventory/{id}        { allow read, create, update: if isMemberOf(companyId); }
+      match /posReservations/{id}     { allow read, create, update: if isMemberOf(companyId); }
+      match /posCategories/{id}       { allow read, create, update, delete: if isMemberOf(companyId); }
+      match /posSettings/{doc}        { allow read, write: if isMemberOf(companyId); }
+
+      // Daily Summary Invoices (POS-created; Easy2Bill reads/edits)
+      match /invoices/{id}            { allow read, create, update: if isMemberOf(companyId); }
+    }
+  }
+}
+
+// Optional: restrict the company-root update to POS-owned fields only, so a POS
+// terminal cannot clobber Easy2Bill-owned company fields. Replace the company
+// root match above with:
+//
+//   allow read: if isMemberOf(companyId);
+//   allow update: if isMemberOf(companyId)
+//     && !request.resource.data.diff(resource.data).affectedKeys()
+//          .hasAny(['planTier','billing','ownerId','createdAt','createdBy']);

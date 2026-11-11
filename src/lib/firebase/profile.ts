@@ -65,10 +65,18 @@ export interface CompanyTax {
 
 export interface CompanyProfile {
   name: string;
+  email: string;
+  phone: string;
+  address: string;
+  city: string;
+  state: string;
+  zipcode: string;
+  website: string;
   taxes: CompanyTax[];
 }
 
-/** companies/{companyId} holds CompanyInfo (name, taxes[], ...). */
+/** companies/{companyId} holds CompanyInfo (business identity + taxes). The POS
+ * treats this as the read-only source for business profile fields. */
 export async function fetchCompanyProfile(companyId: string): Promise<CompanyProfile | null> {
   const firestore = getDb();
   if (!firestore) return null;
@@ -80,7 +88,36 @@ export async function fetchCompanyProfile(companyId: string): Promise<CompanyPro
         (t) => typeof t?.name === "string" && typeof t?.percentage === "number",
       )
     : [];
-  return { name: (data.name as string) ?? "", taxes };
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  return {
+    name: str(data.name),
+    email: str(data.email),
+    phone: str(data.phone),
+    address: str(data.address ?? data.street),
+    city: str(data.city),
+    state: str(data.state),
+    zipcode: str(data.zipcode),
+    website: str(data.website),
+    taxes,
+  };
+}
+
+export interface ClientOption {
+  id: string;
+  name: string;
+}
+
+/** companies/{companyId}/clients — used to pick the daily-invoice client. */
+export async function fetchClients(companyId: string): Promise<ClientOption[]> {
+  const firestore = getDb();
+  if (!firestore) return [];
+  const snap = await getDocs(
+    collection(firestore, COMPANIES_COLLECTION, companyId, "clients"),
+  );
+  return snap.docs
+    .map((d) => ({ id: d.id, name: (d.data().name as string) ?? "" }))
+    .filter((c) => c.name)
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export interface RosterStaff {

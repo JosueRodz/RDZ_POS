@@ -9,7 +9,7 @@ use super::kv::{kv_get_conn, kv_set_conn};
 use super::outbox::{backoff_ms, MAX_ATTEMPTS};
 
 pub const PRINTER_CONFIG_KEY: &str = "printer:v1";
-pub const JOB_KINDS: &[&str] = &["kitchen", "zreport", "test"];
+pub const JOB_KINDS: &[&str] = &["kitchen", "zreport", "receipt", "test"];
 
 fn job_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PrintJob> {
     Ok(PrintJob {

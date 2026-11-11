@@ -1,6 +1,6 @@
 # Kitchen Printing Plan (ESC/POS)
 
-_Status: Approved, implementation not started_
+_Status: P1-P4 implemented; automated checks pass; real-printer checklist pending_
 _Created: 2026-11-05_
 _Last updated: 2026-11-05_
 _Companion docs: `pos-easy2bill-integration.md`, `closeout-plan.md`,
@@ -90,8 +90,8 @@ expected/counted/variance, invoice id, closing staff + time.
 |---|---|---|---|---|
 | P1 | ESC/POS core + queue | Complete (verify) | - | escpos/tcp modules, print_jobs table + commands, sanitize + byte tests |
 | P2 | Worker + Printing settings | Complete (verify) | P1 | print worker, Settings > Printing (config, test print, queue UI) |
-| P3 | Kitchen + Z flows | Not started | P1, P2 | fired flags, Send to Kitchen, auto-print on pay, Print Z on closeout |
-| P4 | Hardening + docs | Not started | P1-P3 | tests, real-printer checklist, docs closeout |
+| P3 | Kitchen + Z flows | Complete (verify) | P1, P2 | fired flags, Send to Kitchen, auto-print on pay, Print Z on closeout |
+| P4 | Hardening + docs | Complete (verify) | P1-P3 | tests, build, docs closeout done; real-printer checklist remains manual |
 
 ## 6. Acceptance Criteria
 
@@ -109,14 +109,14 @@ expected/counted/variance, invoice id, closing staff + time.
 
 ## 7. Test Matrix
 
-- [ ] sanitize(): accent map, control-char stripping, width wrap at 42/32.
-- [ ] escpos byte stream: init/header sizes/bold/cut present and ordered.
-- [ ] TCP send: unreachable host -> failed with backoff, not a panic.
-- [ ] Queue commands: claim atomicity, status transitions, reprint resets.
-- [ ] fired flag round-trips through tab lines_json; absent from Firestore
+- [x] sanitize(): accent map, control-char stripping, width wrap at 42/32.
+- [x] escpos byte stream: init/header sizes/bold/cut present and ordered.
+- [x] TCP send: unreachable host -> failed with backoff, not a panic.
+- [x] Queue commands: claim atomicity, status transitions, reprint resets.
+- [x] fired flag round-trips through tab lines_json; absent from Firestore
       payloads.
-- [ ] kitchenTicket/zReport builders: content, unfired-only filtering.
-- [ ] `npm test`, `cargo test --quiet`, `npm run build`.
+- [x] kitchenTicket/zReport builders: content, unfired-only filtering.
+- [x] `npm test`, `cargo test --quiet`, `npm run build`.
 - [ ] Manual: real printer happy path + unplug mid-print recovery.
 
 ## 8. Decision Log
@@ -139,6 +139,8 @@ expected/counted/variance, invoice id, closing staff + time.
 | 2026-11-05 | Plan | Done | Created printer plan with locked decisions | Document review |
 | 2026-11-05 | P1 escpos core + queue | Done (verify) | `printing/escpos.rs` (sanitize accent map, wrap, ESC @ init / GS ! sizes / ESC E bold / GS V cut, pure-ASCII guarantee), `printing/tcp.rs` (connect+io timeouts), V3 migration `print_jobs` table, queue commands (enqueue/list/claim-next with outbox-style backoff/reprint/cancel/config), `CartLine.fired` flag (local-only), TS types + `pos` bindings | `cargo test` 73 passed; `npm test` 110 passed; `npm run build` passes |
 | 2026-11-05 | P2 worker + settings | Done (verify) | `lib/print/worker.ts` (4s poll, claim-and-send, auto-stops when unconfigured, nudge on config/job change) wired into AppShell; Settings > Printing tab: host/port/width form (dirty-tracked), Test Print with status poll, print-queue list with status chips, attempts, errors, reprint/cancel | `npm test` 110 passed; `npm run build` passes |
+| 2026-11-05 | P3 kitchen + Z flows | Done (verify) | `lib/print/tickets.ts` (kitchen + Z text builders, `unfiredLines`) with 4 tests; `lib/print/kitchen.ts` (`sendToKitchen` marks fired + syncs tab, `enqueueKitchenTicket`, `enqueueZReport`, `hasUnfiredLines`); Register: Send to Kitchen button (unfired only, refire marker) + auto-print unfired remainder on pay; Closeout: Print Z per history row; cart defaults `fired:false` | `cargo test` 73; `npm test` 114; `npm run build` passes |
+| 2026-11-06 | P4 hardening + docs | Done (verify) | New Rust tests: `fired` flag round-trips through tab lines_json and is absent from the Firestore sale payload; test matrix reconciled (all automated rows ticked); `receipt` job kind added end-to-end; register receipt triggers (see templates-plan). Real-printer happy path + unplug recovery remain a manual checklist | `cargo test` 75; `npm test` 122; `npm run build` passes |
 
 ## 10. Risks and Follow-ups
 

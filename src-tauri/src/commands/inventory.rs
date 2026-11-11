@@ -1,9 +1,9 @@
 use rusqlite::{params, Connection, OptionalExtension};
-use serde_json::json;
+use serde_json::{json, Value};
 use tauri::State;
 
 use crate::db::{now_ms, DbState};
-use crate::models::{InventoryItem, StockMovement};
+use crate::models::{CountLine, InventoryCount, InventoryItem, StockMovement};
 
 use super::outbox::{enqueue_conn, requeue_conn};
 
@@ -21,6 +21,7 @@ pub fn inventory_payload(item: &InventoryItem) -> serde_json::Value {
         "quantity": item.quantity,
         "minThreshold": item.min_threshold,
         "active": item.active,
+        "unitCostCents": item.unit_cost_cents,
         "createdAt": item.created_at,
         "updatedAt": item.updated_at,
     })
@@ -36,6 +37,9 @@ pub fn movement_payload(movement: &StockMovement) -> serde_json::Value {
         "reason": movement.reason,
         "note": movement.note,
         "staffId": movement.staff_id,
+        "unitCostCents": movement.unit_cost_cents,
+        "vendor": movement.vendor,
+        "expenseCategory": movement.expense_category,
         "createdAt": movement.created_at,
     })
 }
@@ -96,6 +100,7 @@ pub fn upsert_inventory_item_conn(
         quantity: input.quantity,
         min_threshold: input.min_threshold,
         active: input.active,
+        unit_cost_cents: if input.unit_cost_cents > 0 { input.unit_cost_cents } else { 0 },
         created_at,
         updated_at: now,
     };
@@ -104,8 +109,8 @@ pub fn upsert_inventory_item_conn(
     tx.execute(
         "INSERT INTO inventory_items
            (id, sku, name, name_es, category_id, unit, quantity, min_threshold,
-            active, updated_at, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+            active, unit_cost_cents, updated_at, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
          ON CONFLICT(id) DO UPDATE SET
            sku = excluded.sku,
            name = excluded.name,
@@ -114,6 +119,7 @@ pub fn upsert_inventory_item_conn(
            unit = excluded.unit,
            min_threshold = excluded.min_threshold,
            active = excluded.active,
+           unit_cost_cents = excluded.unit_cost_cents,
            updated_at = excluded.updated_at",
         params![
             item.id,
@@ -125,6 +131,7 @@ pub fn upsert_inventory_item_conn(
             item.quantity,
             item.min_threshold,
             item.active as i64,
+            item.unit_cost_cents,
             item.updated_at,
             item.created_at,
         ],
@@ -138,7 +145,7 @@ pub fn upsert_inventory_item_conn(
 fn inventory_item_conn(conn: &Connection, id: &str) -> Result<InventoryItem, String> {
     conn.query_row(
         "SELECT id, sku, name, name_es, category_id, unit, quantity, min_threshold,
-                active, created_at, updated_at
+                active, unit_cost_cents, created_at, updated_at
          FROM inventory_items WHERE id = ?1",
         params![id],
         |row| {
@@ -152,8 +159,9 @@ fn inventory_item_conn(conn: &Connection, id: &str) -> Result<InventoryItem, Str
                 quantity: row.get(6)?,
                 min_threshold: row.get(7)?,
                 active: row.get::<_, i64>(8)? != 0,
-                created_at: row.get(9)?,
-                updated_at: row.get(10)?,
+                unit_cost_cents: row.get(9)?,
+                created_at: row.get(10)?,
+                updated_at: row.get(11)?,
             })
         },
     )
@@ -163,11 +171,11 @@ fn inventory_item_conn(conn: &Connection, id: &str) -> Result<InventoryItem, Str
 pub fn list_inventory_conn(conn: &Connection, active_only: bool) -> Result<Vec<InventoryItem>, String> {
     let sql = if active_only {
         "SELECT id, sku, name, name_es, category_id, unit, quantity, min_threshold,
-                active, created_at, updated_at
+                active, unit_cost_cents, created_at, updated_at
          FROM inventory_items WHERE active = 1 ORDER BY name"
     } else {
         "SELECT id, sku, name, name_es, category_id, unit, quantity, min_threshold,
-                active, created_at, updated_at
+                active, unit_cost_cents, created_at, updated_at
          FROM inventory_items ORDER BY name"
     };
     let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
@@ -183,8 +191,9 @@ pub fn list_inventory_conn(conn: &Connection, active_only: bool) -> Result<Vec<I
                 quantity: row.get(6)?,
                 min_threshold: row.get(7)?,
                 active: row.get::<_, i64>(8)? != 0,
-                created_at: row.get(9)?,
-                updated_at: row.get(10)?,
+                unit_cost_cents: row.get(9)?,
+                created_at: row.get(10)?,
+                updated_at: row.get(11)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -199,6 +208,9 @@ pub fn adjust_stock_conn(
     reason: &str,
     note: Option<&str>,
     staff_id: Option<&str>,
+    unit_cost_cents: i64,
+    vendor: Option<&str>,
+    expense_category: Option<&str>,
 ) -> Result<InventoryItem, String> {
     if !MOVEMENT_KINDS.contains(&kind) {
         return Err(format!("Unsupported movement kind: {kind}"));
@@ -210,15 +222,22 @@ pub fn adjust_stock_conn(
     if reason.is_empty() {
         return Err("A reason is required".into());
     }
+    let unit_cost_cents = if unit_cost_cents > 0 { unit_cost_cents } else { 0 };
 
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let current = inventory_item_conn(&tx, item_id)?;
     let delta = if kind == "add" { quantity } else { -quantity };
     let new_quantity = current.quantity + delta;
+    // Last-cost costing: a receipt with a cost updates the item's unit cost.
+    let new_unit_cost = if kind == "add" && unit_cost_cents > 0 {
+        unit_cost_cents
+    } else {
+        current.unit_cost_cents
+    };
 
     tx.execute(
-        "UPDATE inventory_items SET quantity = ?1, updated_at = ?2 WHERE id = ?3",
-        params![new_quantity, now_ms(), item_id],
+        "UPDATE inventory_items SET quantity = ?1, unit_cost_cents = ?2, updated_at = ?3 WHERE id = ?4",
+        params![new_quantity, new_unit_cost, now_ms(), item_id],
     )
     .map_err(|e| e.to_string())?;
 
@@ -231,12 +250,18 @@ pub fn adjust_stock_conn(
         reason: reason.to_string(),
         note: note.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
         staff_id: staff_id.map(|v| v.to_string()),
+        unit_cost_cents,
+        vendor: vendor.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
+        expense_category: expense_category
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty()),
         created_at: now_iso(&tx)?,
     };
     tx.execute(
         "INSERT INTO stock_movements
-           (id, item_id, kind, quantity, unit, reason, note, staff_id, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+           (id, item_id, kind, quantity, unit, reason, note, staff_id,
+            unit_cost_cents, vendor, expense_category, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             movement.id,
             movement.item_id,
@@ -246,6 +271,9 @@ pub fn adjust_stock_conn(
             movement.reason,
             movement.note,
             movement.staff_id,
+            movement.unit_cost_cents,
+            movement.vendor,
+            movement.expense_category,
             movement.created_at,
         ],
     )
@@ -272,11 +300,13 @@ pub fn list_stock_movements_conn(
 ) -> Result<Vec<StockMovement>, String> {
     let sql = match item_id {
         Some(_) => {
-            "SELECT id, item_id, kind, quantity, unit, reason, note, staff_id, created_at
+            "SELECT id, item_id, kind, quantity, unit, reason, note, staff_id,
+                    unit_cost_cents, vendor, expense_category, created_at
              FROM stock_movements WHERE item_id = ?1 ORDER BY created_at DESC LIMIT ?2"
         }
         None => {
-            "SELECT id, item_id, kind, quantity, unit, reason, note, staff_id, created_at
+            "SELECT id, item_id, kind, quantity, unit, reason, note, staff_id,
+                    unit_cost_cents, vendor, expense_category, created_at
              FROM stock_movements ORDER BY created_at DESC LIMIT ?1"
         }
     };
@@ -291,7 +321,10 @@ pub fn list_stock_movements_conn(
             reason: row.get(5)?,
             note: row.get(6)?,
             staff_id: row.get(7)?,
-            created_at: row.get(8)?,
+            unit_cost_cents: row.get(8)?,
+            vendor: row.get(9)?,
+            expense_category: row.get(10)?,
+            created_at: row.get(11)?,
         })
     };
     let rows = match item_id {
@@ -329,6 +362,9 @@ pub fn adjust_stock(
     reason: String,
     note: Option<String>,
     staff_id: Option<String>,
+    unit_cost_cents: Option<i64>,
+    vendor: Option<String>,
+    expense_category: Option<String>,
 ) -> Result<InventoryItem, String> {
     let conn = super::lock_conn(&state)?;
     adjust_stock_conn(
@@ -339,6 +375,9 @@ pub fn adjust_stock(
         &reason,
         note.as_deref(),
         staff_id.as_deref(),
+        unit_cost_cents.unwrap_or(0),
+        vendor.as_deref(),
+        expense_category.as_deref(),
     )
 }
 
@@ -350,6 +389,294 @@ pub fn list_stock_movements(
 ) -> Result<Vec<StockMovement>, String> {
     let conn = super::lock_conn(&state)?;
     list_stock_movements_conn(&conn, item_id.as_deref(), limit.unwrap_or(100).clamp(1, 1000))
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryValuation {
+    pub inventory_value_cents: i64,
+    pub purchases_value_cents: i64,
+    pub waste_value_cents: i64,
+}
+
+fn sum_movement_value(
+    conn: &Connection,
+    kind: &str,
+    start: Option<&str>,
+    end: Option<&str>,
+) -> Result<i64, String> {
+    let mut sql =
+        String::from("SELECT COALESCE(SUM(quantity * unit_cost_cents), 0) FROM stock_movements WHERE kind = ?1");
+    let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(kind.to_string())];
+    if let Some(s) = start {
+        sql.push_str(" AND created_at >= ?");
+        args.push(Box::new(s.to_string()));
+    }
+    if let Some(e) = end {
+        sql.push_str(" AND created_at < ?");
+        args.push(Box::new(e.to_string()));
+    }
+    let value: f64 = conn
+        .query_row(&sql, rusqlite::params_from_iter(args.iter()), |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    Ok(value.round() as i64)
+}
+
+/// On-hand inventory value plus purchases and waste valued at movement cost,
+/// optionally bounded to a [start, end) ISO window. POS-only (asset view).
+pub fn valuation_conn(
+    conn: &Connection,
+    start: Option<&str>,
+    end: Option<&str>,
+) -> Result<InventoryValuation, String> {
+    let on_hand: f64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(quantity * unit_cost_cents), 0) FROM inventory_items WHERE active = 1",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(InventoryValuation {
+        inventory_value_cents: on_hand.round() as i64,
+        purchases_value_cents: sum_movement_value(conn, "add", start, end)?,
+        waste_value_cents: sum_movement_value(conn, "waste", start, end)?,
+    })
+}
+
+#[tauri::command]
+pub fn inventory_valuation(
+    state: State<'_, DbState>,
+    start: Option<String>,
+    end: Option<String>,
+) -> Result<InventoryValuation, String> {
+    let conn = super::lock_conn(&state)?;
+    valuation_conn(&conn, start.as_deref(), end.as_deref())
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CountItemInput {
+    pub item_id: String,
+    pub quantity: f64,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCountInput {
+    pub period_start: String,
+    pub period_end: String,
+    #[serde(default)]
+    pub staff_id: Option<String>,
+    pub items: Vec<CountItemInput>,
+}
+
+/// Record a physical inventory count and compute Cost of Goods Sold for the
+/// period: `COGS = opening + purchases - closing - waste`. Opening is the
+/// closing value of the most recent prior count. POS-only (no outbox here);
+/// the COGS expense is emitted in a later phase.
+pub fn create_inventory_count_conn(
+    conn: &Connection,
+    input: &CreateCountInput,
+) -> Result<InventoryCount, String> {
+    let mut counted: Vec<CountLine> = Vec::new();
+    let mut closing: i64 = 0;
+    for entry in &input.items {
+        let cost: i64 = conn
+            .query_row(
+                "SELECT unit_cost_cents FROM inventory_items WHERE id = ?1",
+                params![entry.item_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .unwrap_or(0);
+        let line = (entry.quantity * cost as f64).round() as i64;
+        closing += line;
+        counted.push(CountLine {
+            item_id: entry.item_id.clone(),
+            quantity: entry.quantity,
+            unit_cost_cents: cost,
+            line_value_cents: line,
+        });
+    }
+
+    let valuation = valuation_conn(conn, Some(&input.period_start), Some(&input.period_end))?;
+    let opening: i64 = conn
+        .query_row(
+            "SELECT closing_value_cents FROM inventory_counts
+             WHERE period_end <= ?1 ORDER BY period_end DESC LIMIT 1",
+            params![input.period_start],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .unwrap_or(0);
+    let cogs = opening + valuation.purchases_value_cents - closing - valuation.waste_value_cents;
+
+    let id = format!("cnt-{}", uuid::Uuid::new_v4());
+    let counted_json = serde_json::to_string(&counted).map_err(|e| e.to_string())?;
+    let now = now_ms();
+    conn.execute(
+        "INSERT INTO inventory_counts
+           (id, period_start, period_end, opening_value_cents, purchases_value_cents,
+            waste_value_cents, closing_value_cents, cogs_cents, counted_json,
+            staff_id, expense_id, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, ?11)",
+        params![
+            id,
+            input.period_start,
+            input.period_end,
+            opening,
+            valuation.purchases_value_cents,
+            valuation.waste_value_cents,
+            closing,
+            cogs,
+            counted_json,
+            input.staff_id,
+            now,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(InventoryCount {
+        id,
+        period_start: input.period_start.clone(),
+        period_end: input.period_end.clone(),
+        opening_value_cents: opening,
+        purchases_value_cents: valuation.purchases_value_cents,
+        waste_value_cents: valuation.waste_value_cents,
+        closing_value_cents: closing,
+        cogs_cents: cogs,
+        counted,
+        staff_id: input.staff_id.clone(),
+        expense_id: None,
+        created_at: now,
+    })
+}
+
+fn count_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<InventoryCount> {
+    let counted_json: String = row.get(8)?;
+    Ok(InventoryCount {
+        id: row.get(0)?,
+        period_start: row.get(1)?,
+        period_end: row.get(2)?,
+        opening_value_cents: row.get(3)?,
+        purchases_value_cents: row.get(4)?,
+        waste_value_cents: row.get(5)?,
+        closing_value_cents: row.get(6)?,
+        cogs_cents: row.get(7)?,
+        counted: serde_json::from_str(&counted_json).unwrap_or_default(),
+        staff_id: row.get(9)?,
+        expense_id: row.get(10)?,
+        created_at: row.get(11)?,
+    })
+}
+
+pub fn list_inventory_counts_conn(
+    conn: &Connection,
+    limit: i64,
+) -> Result<Vec<InventoryCount>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, period_start, period_end, opening_value_cents,
+                    purchases_value_cents, waste_value_cents, closing_value_cents,
+                    cogs_cents, counted_json, staff_id, expense_id, created_at
+             FROM inventory_counts ORDER BY period_end DESC LIMIT ?1",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![limit], count_from_row)
+        .map_err(|e| e.to_string())?;
+    Ok(rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?)
+}
+
+#[tauri::command]
+pub fn create_inventory_count(
+    state: State<'_, DbState>,
+    input: CreateCountInput,
+) -> Result<InventoryCount, String> {
+    let conn = super::lock_conn(&state)?;
+    create_inventory_count_conn(&conn, &input)
+}
+
+#[tauri::command]
+pub fn list_inventory_counts(
+    state: State<'_, DbState>,
+    limit: Option<i64>,
+) -> Result<Vec<InventoryCount>, String> {
+    let conn = super::lock_conn(&state)?;
+    list_inventory_counts_conn(&conn, limit.unwrap_or(60).clamp(1, 366))
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostCountExpensesResult {
+    pub cogs_expense_id: String,
+    pub waste_expense_id: Option<String>,
+}
+
+/// Enqueue the count's COGS (+ optional Waste) expense to Easy2Bill and mark
+/// the count posted. Append-only: a count with an expense already posted cannot
+/// be re-posted (a corrective re-count creates a new count/period instead).
+pub fn post_count_expenses_conn(
+    conn: &Connection,
+    count_id: &str,
+    cogs: &Value,
+    waste: Option<&Value>,
+) -> Result<PostCountExpensesResult, String> {
+    let current: Option<Option<String>> = conn
+        .query_row(
+            "SELECT expense_id FROM inventory_counts WHERE id = ?1",
+            params![count_id],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let existing = current.ok_or_else(|| "inventory count not found".to_string())?;
+    if existing.is_some() {
+        return Err("COGS for this count is already posted".into());
+    }
+
+    let cogs_id = cogs
+        .get("id")
+        .and_then(|v| v.as_str())
+        .ok_or("cogs expense missing id")?
+        .to_string();
+
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    enqueue_conn(&tx, "expenses", &cogs_id, &cogs_id, cogs)?;
+    let mut waste_id = None;
+    if let Some(w) = waste {
+        let wid = w
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or("waste expense missing id")?
+            .to_string();
+        enqueue_conn(&tx, "expenses", &wid, &wid, w)?;
+        waste_id = Some(wid);
+    }
+    tx.execute(
+        "UPDATE inventory_counts SET expense_id = ?1 WHERE id = ?2 AND expense_id IS NULL",
+        params![cogs_id, count_id],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+
+    Ok(PostCountExpensesResult {
+        cogs_expense_id: cogs_id,
+        waste_expense_id: waste_id,
+    })
+}
+
+#[tauri::command]
+pub fn post_count_expenses(
+    state: State<'_, DbState>,
+    count_id: String,
+    cogs: Value,
+    waste: Option<Value>,
+) -> Result<PostCountExpensesResult, String> {
+    let conn = super::lock_conn(&state)?;
+    post_count_expenses_conn(&conn, &count_id, &cogs, waste.as_ref())
 }
 
 #[cfg(test)]
@@ -369,6 +696,7 @@ mod tests {
             quantity,
             min_threshold: 2.0,
             active: true,
+            unit_cost_cents: 0,
             created_at: 0,
             updated_at: 0,
         }
@@ -392,8 +720,9 @@ mod tests {
     fn adjust_appends_movement_and_updates_quantity() {
         let conn = test_conn();
         upsert_inventory_item_conn(&conn, &item("inv-1", 5.0)).unwrap();
-        let updated = adjust_stock_conn(&conn, "inv-1", "remove", 2.5, "Prep", None, Some("s1"))
-            .unwrap();
+        let updated =
+            adjust_stock_conn(&conn, "inv-1", "remove", 2.5, "Prep", None, Some("s1"), 0, None, None)
+                .unwrap();
         assert_eq!(updated.quantity, 2.5);
 
         let movements = list_stock_movements_conn(&conn, Some("inv-1"), 10).unwrap();
@@ -407,11 +736,38 @@ mod tests {
     }
 
     #[test]
+    fn receive_records_cost_vendor_and_updates_unit_cost() {
+        let conn = test_conn();
+        upsert_inventory_item_conn(&conn, &item("inv-1", 5.0)).unwrap();
+        let updated = adjust_stock_conn(
+            &conn,
+            "inv-1",
+            "add",
+            3.0,
+            "Receiving from Supplier",
+            None,
+            Some("s1"),
+            1250,
+            Some("Sysco PR"),
+            Some("Cost of Goods Sold"),
+        )
+        .unwrap();
+        assert_eq!(updated.quantity, 8.0);
+        assert_eq!(updated.unit_cost_cents, 1250);
+
+        let movement = list_stock_movements_conn(&conn, Some("inv-1"), 10).unwrap().remove(0);
+        assert_eq!(movement.unit_cost_cents, 1250);
+        assert_eq!(movement.vendor.as_deref(), Some("Sysco PR"));
+        assert_eq!(movement.expense_category.as_deref(), Some("Cost of Goods Sold"));
+    }
+
+    #[test]
     fn negative_stock_is_allowed() {
         let conn = test_conn();
         upsert_inventory_item_conn(&conn, &item("inv-1", 1.0)).unwrap();
         let updated =
-            adjust_stock_conn(&conn, "inv-1", "waste", 3.0, "Spoiled", None, None).unwrap();
+            adjust_stock_conn(&conn, "inv-1", "waste", 3.0, "Spoiled", None, None, 0, None, None)
+                .unwrap();
         assert_eq!(updated.quantity, -2.0);
     }
 
@@ -419,11 +775,129 @@ mod tests {
     fn rejects_bad_inputs() {
         let conn = test_conn();
         upsert_inventory_item_conn(&conn, &item("inv-1", 1.0)).unwrap();
-        assert!(adjust_stock_conn(&conn, "inv-1", "add", 0.0, "x", None, None).is_err());
-        assert!(adjust_stock_conn(&conn, "inv-1", "add", 1.0, "  ", None, None).is_err());
-        assert!(adjust_stock_conn(&conn, "inv-1", "nope", 1.0, "x", None, None).is_err());
+        assert!(adjust_stock_conn(&conn, "inv-1", "add", 0.0, "x", None, None, 0, None, None).is_err());
+        assert!(adjust_stock_conn(&conn, "inv-1", "add", 1.0, "  ", None, None, 0, None, None).is_err());
+        assert!(adjust_stock_conn(&conn, "inv-1", "nope", 1.0, "x", None, None, 0, None, None).is_err());
         let mut bad_unit = item("inv-2", 1.0);
         bad_unit.unit = "oz".into();
         assert!(upsert_inventory_item_conn(&conn, &bad_unit).is_err());
+    }
+
+    #[test]
+    fn valuation_totals_on_hand_and_period_flows() {
+        let conn = test_conn();
+        upsert_inventory_item_conn(&conn, &item("inv-1", 0.0)).unwrap();
+        // receive 4 @ 1250 -> on-hand 5000, purchases 5000
+        adjust_stock_conn(&conn, "inv-1", "add", 4.0, "Receiving", None, Some("s1"), 1250, Some("Sysco"), None)
+            .unwrap();
+        // waste 1 @ 1250 -> on-hand 3750, waste 1250
+        adjust_stock_conn(&conn, "inv-1", "waste", 1.0, "Spoiled", None, Some("s1"), 1250, None, None)
+            .unwrap();
+
+        let all = valuation_conn(&conn, None, None).unwrap();
+        assert_eq!(all.inventory_value_cents, 3750);
+        assert_eq!(all.purchases_value_cents, 5000);
+        assert_eq!(all.waste_value_cents, 1250);
+
+        // A window before any movement excludes them.
+        let empty = valuation_conn(&conn, Some("2000-01-01T00:00:00.000Z"), Some("2000-01-02T00:00:00.000Z"))
+            .unwrap();
+        assert_eq!(empty.purchases_value_cents, 0);
+        assert_eq!(empty.waste_value_cents, 0);
+        // On-hand value is current regardless of window.
+        assert_eq!(empty.inventory_value_cents, 3750);
+    }
+
+    #[test]
+    fn inventory_count_computes_cogs_with_opening() {
+        let conn = test_conn();
+        let mut it = item("inv-1", 10.0);
+        it.unit_cost_cents = 100;
+        upsert_inventory_item_conn(&conn, &it).unwrap();
+        conn.execute(
+            "INSERT INTO stock_movements
+               (id, item_id, kind, quantity, unit, reason, note, staff_id,
+                unit_cost_cents, vendor, expense_category, created_at)
+             VALUES ('m1','inv-1','add',10,'kg','Receiving',NULL,'s1',100,NULL,NULL,'2026-11-15T00:00:00.000Z')",
+            [],
+        )
+        .unwrap();
+
+        let c1 = create_inventory_count_conn(
+            &conn,
+            &CreateCountInput {
+                period_start: "2026-11-01T00:00:00.000Z".into(),
+                period_end: "2026-12-01T00:00:00.000Z".into(),
+                staff_id: Some("s1".into()),
+                items: vec![CountItemInput { item_id: "inv-1".into(), quantity: 4.0 }],
+            },
+        )
+        .unwrap();
+        // closing 4*100=400; purchases 1000; waste 0; opening 0; cogs 600
+        assert_eq!(c1.closing_value_cents, 400);
+        assert_eq!(c1.purchases_value_cents, 1000);
+        assert_eq!(c1.opening_value_cents, 0);
+        assert_eq!(c1.cogs_cents, 600);
+
+        // Period 2 rolls opening from the prior closing.
+        conn.execute(
+            "INSERT INTO stock_movements
+               (id, item_id, kind, quantity, unit, reason, note, staff_id,
+                unit_cost_cents, vendor, expense_category, created_at)
+             VALUES ('m2','inv-1','add',6,'kg','Receiving',NULL,'s1',100,NULL,NULL,'2026-12-15T00:00:00.000Z')",
+            [],
+        )
+        .unwrap();
+        let c2 = create_inventory_count_conn(
+            &conn,
+            &CreateCountInput {
+                period_start: "2026-12-01T00:00:00.000Z".into(),
+                period_end: "2027-01-01T00:00:00.000Z".into(),
+                staff_id: Some("s1".into()),
+                items: vec![CountItemInput { item_id: "inv-1".into(), quantity: 3.0 }],
+            },
+        )
+        .unwrap();
+        // opening 400; purchases 600; closing 300; cogs 400+600-300=700
+        assert_eq!(c2.opening_value_cents, 400);
+        assert_eq!(c2.purchases_value_cents, 600);
+        assert_eq!(c2.closing_value_cents, 300);
+        assert_eq!(c2.cogs_cents, 700);
+    }
+
+    #[test]
+    fn post_count_expenses_marks_and_blocks_double_post() {
+        let conn = test_conn();
+        let mut it = item("inv-1", 10.0);
+        it.unit_cost_cents = 100;
+        upsert_inventory_item_conn(&conn, &it).unwrap();
+        let count = create_inventory_count_conn(
+            &conn,
+            &CreateCountInput {
+                period_start: "2026-11-01T00:00:00.000Z".into(),
+                period_end: "2026-12-01T00:00:00.000Z".into(),
+                staff_id: Some("s1".into()),
+                items: vec![CountItemInput { item_id: "inv-1".into(), quantity: 4.0 }],
+            },
+        )
+        .unwrap();
+
+        let cogs = json!({ "id": "EXP-COGS-20261201", "totalAmount": 6.0 });
+        let waste = json!({ "id": "EXP-WASTE-20261201", "totalAmount": 1.0 });
+        let res = post_count_expenses_conn(&conn, &count.id, &cogs, Some(&waste)).unwrap();
+        assert_eq!(res.cogs_expense_id, "EXP-COGS-20261201");
+        assert_eq!(res.waste_expense_id.as_deref(), Some("EXP-WASTE-20261201"));
+
+        let queued: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM outbox WHERE entity_type = 'expenses'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(queued, 2);
+
+        // Double post is blocked.
+        assert!(post_count_expenses_conn(&conn, &count.id, &cogs, None).is_err());
     }
 }

@@ -33,6 +33,7 @@ import { formatMoney } from "@/lib/money";
 import { loadCategoriesWithSeed } from "@/lib/register/categories";
 import { seedDemoCatalogIfEmpty, seedDemoInventoryIfEmpty } from "@/lib/register/demoCatalog";
 import { pos } from "@/lib/tauri";
+import { nudgeSync } from "@/lib/sync/worker";
 import { useSettings } from "@/store/settings";
 import { useSession } from "@/store/session";
 import { INVENTORY_UNITS } from "@/lib/types";
@@ -41,6 +42,8 @@ import type {
   Category,
   InventoryItem,
   InventoryUnit,
+  InventoryValuation,
+  InventoryCount,
   StockMovement,
 } from "@/lib/types";
 
@@ -101,6 +104,9 @@ interface MenuForm {
 interface AdjustForm {
   kind: "add" | "remove";
   quantity: string;
+  unitCost: string;
+  vendor: string;
+  expenseCategory: string;
   reason: string;
   customReason: string;
   note: string;
@@ -108,7 +114,16 @@ interface AdjustForm {
 
 interface WasteForm {
   quantity: string;
+  unitCost: string;
   reason: string;
+}
+
+/** Local [month start, next month start) as ISO strings for period totals. */
+function currentMonthBounds(): { start: string; end: string } {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), 1);
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  return { start: start.toISOString(), end: end.toISOString() };
 }
 
 function parseDecimal(value: string): number | null {
@@ -135,6 +150,12 @@ export function CatalogScreen() {
   const [activeTab, setActiveTab] = useState<InventoryTab>("stock");
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [valuation, setValuation] = useState<InventoryValuation | null>(null);
+  const [countOpen, setCountOpen] = useState(false);
+  const [countInputs, setCountInputs] = useState<Record<string, string>>({});
+  const [priorCount, setPriorCount] = useState<InventoryCount | null>(null);
+  const [savingCount, setSavingCount] = useState(false);
+  const [counts, setCounts] = useState<InventoryCount[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -169,6 +190,12 @@ export function CatalogScreen() {
       setCatalog(catalogItems);
       setInventory(stockItems);
       setCategories(categoryList);
+      setCounts(await pos.listInventoryCounts(6).catch(() => counts));
+      const month = currentMonthBounds();
+      const value = await pos
+        .inventoryValuation(month.start, month.end)
+        .catch(() => null);
+      if (value) setValuation(value);
     } catch {
       setCatalog([]);
       setInventory([]);
@@ -329,11 +356,12 @@ export function CatalogScreen() {
         categoryId: stockForm.categoryId || null,
         unit: stockForm.unit,
         quantity,
-        minThreshold: threshold,
-        active: stockForm.active,
-        createdAt: 0,
-        updatedAt: 0,
-      });
+          minThreshold: threshold,
+          active: stockForm.active,
+          unitCostCents: stockDialog.mode === "edit" ? stockDialog.item.unitCostCents : 0,
+          createdAt: 0,
+          updatedAt: 0,
+        });
       toast.success(stockForm.id ? "Stock item updated" : "Stock item created");
       setStockDialog(null);
       setStockForm(null);
@@ -363,6 +391,9 @@ export function CatalogScreen() {
     }
     setSaving(true);
     try {
+      const unitCostCents = adjustForm.unitCost.trim()
+        ? Math.round((parseDecimal(adjustForm.unitCost) ?? 0) * 100)
+        : 0;
       await pos.adjustStock({
         itemId: stockDialog.item.id,
         kind: adjustForm.kind,
@@ -370,6 +401,10 @@ export function CatalogScreen() {
         reason,
         note: adjustForm.note.trim() || null,
         staffId: session?.staffId ?? null,
+        unitCostCents: adjustForm.kind === "add" ? unitCostCents : 0,
+        vendor: adjustForm.kind === "add" ? adjustForm.vendor.trim() || null : null,
+        expenseCategory:
+          adjustForm.kind === "add" ? adjustForm.expenseCategory.trim() || null : null,
       });
       toast.success("Stock adjusted");
       setStockDialog(null);
@@ -396,6 +431,9 @@ export function CatalogScreen() {
     }
     setSaving(true);
     try {
+      const unitCostCents = wasteForm.unitCost.trim()
+        ? Math.round((parseDecimal(wasteForm.unitCost) ?? 0) * 100)
+        : 0;
       await pos.adjustStock({
         itemId: stockDialog.item.id,
         kind: "waste",
@@ -403,6 +441,7 @@ export function CatalogScreen() {
         reason: wasteForm.reason,
         note: null,
         staffId: session?.staffId ?? null,
+        unitCostCents,
       });
       toast.success("Waste logged");
       setStockDialog(null);
@@ -412,6 +451,111 @@ export function CatalogScreen() {
       toast.error(String(err));
     } finally {
       setSaving(false);
+    }
+  }
+
+  function openCountDialog() {
+    const initial: Record<string, string> = {};
+    for (const item of inventory) {
+      if (item.active) initial[item.id] = String(item.quantity);
+    }
+    setCountInputs(initial);
+    pos
+      .listInventoryCounts(1)
+      .then((rows) => setPriorCount(rows[0] ?? null))
+      .catch(() => setPriorCount(null));
+    setCountOpen(true);
+  }
+
+  const countClosingCents = useMemo(() => {
+    let sum = 0;
+    for (const item of inventory) {
+      const raw = countInputs[item.id];
+      if (raw === undefined || raw.trim() === "") continue;
+      const q = parseDecimal(raw);
+      if (q === null) continue;
+      sum += Math.round(q * item.unitCostCents);
+    }
+    return sum;
+  }, [countInputs, inventory]);
+
+  const countCogsCents =
+    (priorCount?.closingValueCents ?? 0) +
+    (valuation?.purchasesValueCents ?? 0) -
+    countClosingCents -
+    (valuation?.wasteValueCents ?? 0);
+
+  async function saveCount() {
+    if (!session?.staffId) return;
+    const month = currentMonthBounds();
+    const items = inventory
+      .filter((i) => i.active)
+      .map((i) => ({
+        itemId: i.id,
+        quantity: parseDecimal(countInputs[i.id] ?? "") ?? 0,
+      }));
+    setSavingCount(true);
+    try {
+      const c = await pos.createInventoryCount({
+        periodStart: month.start,
+        periodEnd: month.end,
+        staffId: session.staffId,
+        items,
+      });
+      toast.success(`Count saved · COGS ${money(c.cogsCents)}`);
+      setCountOpen(false);
+      await load();
+    } catch (err) {
+      toast.error(String(err));
+    } finally {
+      setSavingCount(false);
+    }
+  }
+
+  function expenseFor(
+    count: InventoryCount,
+    kind: "cogs" | "waste",
+  ): Record<string, unknown> | null {
+    if (!session) return null;
+    const amountCents = kind === "cogs" ? count.cogsCents : count.wasteValueCents;
+    if (!amountCents) return null;
+    const date = count.periodEnd.slice(0, 10);
+    const id = `EXP-${kind === "cogs" ? "COGS" : "WASTE"}-${date.replace(/-/g, "")}`;
+    return {
+      id,
+      companyId: session.companyId,
+      createdBy: session.userId,
+      userId: session.userId,
+      issueDate: date,
+      date,
+      description:
+        kind === "cogs"
+          ? `Cost of goods sold (${date})`
+          : `Inventory waste (${date})`,
+      category: kind === "cogs" ? "Cost of Goods Sold" : "Waste / Shrinkage",
+      vendor: "Internal - Inventory",
+      subtotal: amountCents / 100,
+      taxAmount: 0,
+      totalAmount: amountCents / 100,
+      status: "paid",
+      notes: `From inventory count ${count.id}`,
+    };
+  }
+
+  async function postCount(count: InventoryCount) {
+    const cogs = expenseFor(count, "cogs");
+    if (!cogs) {
+      toast.error("Nothing to post (COGS is zero)");
+      return;
+    }
+    const waste = expenseFor(count, "waste");
+    try {
+      const res = await pos.postCountExpenses(count.id, cogs, waste);
+      nudgeSync();
+      toast.success(`Posted COGS ${res.cogsExpenseId}`);
+      setCounts(await pos.listInventoryCounts(6).catch(() => counts));
+    } catch (err) {
+      toast.error(String(err));
     }
   }
 
@@ -542,10 +686,86 @@ export function CatalogScreen() {
           <>
             <div className="flex justify-between items-center mb-4 flex-wrap gap-3">
               <h1 className="text-xl font-bold text-gray-900">Stock</h1>
-              <span className="px-3 py-1 rounded-full bg-orange-50 text-orange-600 text-xs font-semibold border border-orange-100 shadow-sm">
-                {inventory.filter((item) => item.active).length} stocked items
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1 rounded-full bg-orange-50 text-orange-600 text-xs font-semibold border border-orange-100 shadow-sm">
+                  {inventory.filter((item) => item.active).length} stocked items
+                </span>
+                <Button
+                  variant="outline"
+                  onClick={openCountDialog}
+                  className="h-auto px-3 py-1.5 rounded-full text-xs font-bold border-gray-200 text-gray-700 hover:bg-gray-50"
+                >
+                  Stock Count
+                </Button>
+              </div>
             </div>
+
+            <div className="grid grid-cols-3 gap-3 mb-4 text-center">
+              <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+                <div className="text-lg font-bold text-gray-900">
+                  {money(valuation?.inventoryValueCents ?? 0)}
+                </div>
+                <div className="text-[10px] uppercase tracking-wider text-gray-400 font-bold">
+                  Inventory value
+                </div>
+              </div>
+              <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+                <div className="text-lg font-bold text-green-700">
+                  {money(valuation?.purchasesValueCents ?? 0)}
+                </div>
+                <div className="text-[10px] uppercase tracking-wider text-gray-400 font-bold">
+                  Purchased (month)
+                </div>
+              </div>
+              <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+                <div className="text-lg font-bold text-red-600">
+                  {money(valuation?.wasteValueCents ?? 0)}
+                </div>
+                <div className="text-[10px] uppercase tracking-wider text-gray-400 font-bold">
+                  Waste (month)
+                </div>
+              </div>
+            </div>
+
+            {counts.length > 0 ? (
+              <div className="mb-4 rounded-xl border border-gray-100 bg-white p-4">
+                <h3 className="text-sm font-bold text-gray-900 mb-2">
+                  Inventory counts
+                </h3>
+                <ul className="divide-y divide-gray-100">
+                  {counts.map((count) => (
+                    <li
+                      key={count.id}
+                      className="py-2 flex items-center justify-between gap-3 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium text-gray-800">
+                          {count.periodEnd.slice(0, 10)}
+                        </div>
+                        <div className="text-xs text-gray-400">
+                          COGS {money(count.cogsCents)} · closing{" "}
+                          {money(count.closingValueCents)}
+                        </div>
+                      </div>
+                      {count.expenseId ? (
+                        <span className="shrink-0 rounded-full bg-green-50 border border-green-200 text-green-700 text-[10px] font-bold px-2 py-1 uppercase">
+                          Posted
+                        </span>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          onClick={() => void postCount(count)}
+                          className="h-auto px-3 py-1.5 rounded-lg text-xs font-bold text-orange-600 border-orange-200 hover:bg-orange-50"
+                        >
+                          Post COGS to Easy2Bill
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
 
             <div className="flex justify-between items-center mb-6 flex-wrap gap-3">
               <div className="flex gap-2 flex-wrap">
@@ -672,7 +892,7 @@ export function CatalogScreen() {
                                 variant="ghost"
                                 title="Adjust Stock"
                                 onClick={() => {
-                                  setAdjustForm({ kind: "add", quantity: "", reason: ADJUST_REASONS[0], customReason: "", note: "" });
+                                  setAdjustForm({ kind: "add", quantity: "", unitCost: "", vendor: "", expenseCategory: "", reason: ADJUST_REASONS[0], customReason: "", note: "" });
                                   setStockDialog({ mode: "adjust", item });
                                 }}
                                 className="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition"
@@ -683,7 +903,7 @@ export function CatalogScreen() {
                                 variant="ghost"
                                 title="Log Waste"
                                 onClick={() => {
-                                  setWasteForm({ quantity: "", reason: WASTE_REASONS[0] });
+                                  setWasteForm({ quantity: "", unitCost: "", reason: WASTE_REASONS[0] });
                                   setStockDialog({ mode: "waste", item });
                                 }}
                                 className="p-1.5 hover:bg-red-100 rounded text-gray-600 hover:text-red-600 transition"
@@ -1039,6 +1259,48 @@ export function CatalogScreen() {
                   />
                 </div>
               </div>
+              {adjustForm.kind === "add" ? (
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className={LABEL_CLASS}>Unit cost ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={adjustForm.unitCost}
+                      onChange={(event) =>
+                        setAdjustForm({ ...adjustForm, unitCost: event.target.value })
+                      }
+                      className={FIELD_CLASS}
+                      placeholder="0.00"
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLASS}>Vendor</label>
+                    <input
+                      type="text"
+                      value={adjustForm.vendor}
+                      onChange={(event) =>
+                        setAdjustForm({ ...adjustForm, vendor: event.target.value })
+                      }
+                      className={FIELD_CLASS}
+                      placeholder="e.g. Sysco PR"
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLASS}>Cost category</label>
+                    <input
+                      type="text"
+                      value={adjustForm.expenseCategory}
+                      onChange={(event) =>
+                        setAdjustForm({ ...adjustForm, expenseCategory: event.target.value })
+                      }
+                      className={FIELD_CLASS}
+                      placeholder="Cost of Goods Sold"
+                    />
+                  </div>
+                </div>
+              ) : null}
               <div>
                 <label className={LABEL_CLASS}>Reason</label>
                 <select
@@ -1132,6 +1394,18 @@ export function CatalogScreen() {
                   onChange={(event) => setWasteForm({ ...wasteForm, quantity: event.target.value })}
                   className={FIELD_CLASS}
                   placeholder="e.g. 2 pcs or 0.5 kg"
+                />
+              </div>
+              <div>
+                <label className={LABEL_CLASS}>Unit cost at loss ($)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={wasteForm.unitCost}
+                  onChange={(event) => setWasteForm({ ...wasteForm, unitCost: event.target.value })}
+                  className={FIELD_CLASS}
+                  placeholder="0.00 (optional)"
                 />
               </div>
               <div>
@@ -1266,7 +1540,7 @@ export function CatalogScreen() {
                 <Button
                   onClick={() => {
                     const item = stockDialog.item;
-                    setAdjustForm({ kind: "add", quantity: "", reason: ADJUST_REASONS[0], customReason: "", note: "" });
+                    setAdjustForm({ kind: "add", quantity: "", unitCost: "", vendor: "", expenseCategory: "", reason: ADJUST_REASONS[0], customReason: "", note: "" });
                     setStockDialog({ mode: "adjust", item });
                   }}
                 >
@@ -1408,6 +1682,93 @@ export function CatalogScreen() {
               </DialogFooter>
             </form>
           ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* Stock count -> COGS */}
+      <Dialog open={countOpen} onOpenChange={(o) => !o && !savingCount && setCountOpen(false)}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Inventory Count (this month)</DialogTitle>
+            <DialogDescription>
+              Enter counted quantities. COGS = opening + purchases − closing −
+              waste. Nothing posts to Easy2Bill yet (expense emission is a later
+              step).
+            </DialogDescription>
+          </DialogHeader>
+          {inventory.filter((i) => i.active).length === 0 ? (
+            <p className="text-sm text-gray-400 py-4 text-center">
+              No active stock items to count.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {inventory
+                .filter((i) => i.active)
+                .map((item) => (
+                  <div
+                    key={item.id}
+                    className="grid grid-cols-[minmax(0,1fr)_7rem_6rem] gap-2 items-center"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-gray-800 truncate">
+                        {item.name}
+                      </div>
+                      <div className="text-[11px] text-gray-400">
+                        on-hand {item.quantity} {item.unit} · cost{" "}
+                        {money(item.unitCostCents)}/{item.unit}
+                      </div>
+                    </div>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={countInputs[item.id] ?? ""}
+                      onChange={(event) =>
+                        setCountInputs({ ...countInputs, [item.id]: event.target.value })
+                      }
+                      className={FIELD_CLASS}
+                    />
+                    <span className="text-right text-sm text-gray-600">
+                      {money(
+                        Math.round((parseDecimal(countInputs[item.id] ?? "") ?? 0) * item.unitCostCents),
+                      )}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          )}
+          <div className="rounded-xl bg-gray-50 border border-gray-100 p-3 text-sm space-y-1">
+            <div className="flex justify-between">
+              <span className="text-gray-500">Opening (last count)</span>
+              <span>{money(priorCount?.closingValueCents ?? 0)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-500">Purchases (month)</span>
+              <span>{money(valuation?.purchasesValueCents ?? 0)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-500">Waste (month)</span>
+              <span>-{money(valuation?.wasteValueCents ?? 0)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-500">Closing (counted)</span>
+              <span>-{money(countClosingCents)}</span>
+            </div>
+            <div className="flex justify-between border-t border-gray-200 pt-1 font-bold">
+              <span>COGS</span>
+              <span className={countCogsCents < 0 ? "text-red-600" : "text-gray-900"}>
+                {money(countCogsCents)}
+              </span>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" disabled={savingCount} onClick={() => setCountOpen(false)}>
+              Cancel
+            </Button>
+            <Button disabled={savingCount} onClick={() => void saveCount()}>
+              {savingCount ? "Saving." : "Save Count"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

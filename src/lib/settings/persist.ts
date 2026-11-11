@@ -1,6 +1,7 @@
 import { pos } from "@/lib/tauri";
 import { useSession } from "@/store/session";
 import { useSettings } from "@/store/settings";
+import type { CompanyProfile } from "@/lib/firebase/profile";
 import {
   COMPANY_PROFILE_KEY,
   SETTINGS_KEY,
@@ -14,8 +15,11 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value as unknown as Record<string, unknown>;
 }
 
-/** Load cached settings/profile, falling back to the live session for legacy
- * installs that only persisted the table count and taxes. */
+/**
+ * Load operational settings (POS-owned) + the read-only business-identity
+ * mirror of the Easy2Bill company record. When no settings are saved yet, the
+ * live session (company taxes / table count) seeds the defaults.
+ */
 export async function loadSettings(): Promise<void> {
   const [rawSettings, rawProfile] = await Promise.all([
     pos.kvGet(SETTINGS_KEY),
@@ -24,38 +28,30 @@ export async function loadSettings(): Promise<void> {
 
   const settings = parseOperationalSettings(rawSettings);
   const profile = parseCompanyProfile(rawProfile);
-  const session = useSession.getState().session;
+  const sessionState = useSession.getState();
+  const session = sessionState.session;
 
   if (!rawSettings && session) {
     settings.tableCount = session.tableCount;
-    settings.paymentMethods = { ...settings.paymentMethods };
+    if (session.taxes?.length) settings.taxes = session.taxes.map((t) => ({ ...t }));
   }
-  if (!rawProfile && session) {
-    profile.name = profile.name || session.companyName || "";
-    profile.taxes = profile.taxes.length > 0 ? profile.taxes : session.taxes;
+  if (!rawProfile && session && !profile.name) {
+    profile.name = session.companyName || "";
   }
 
   useSettings.getState().hydrate(settings, profile);
-  const sessionState = useSession.getState();
-  if (sessionState.session) {
+  if (session) {
     sessionState.setTableCount(settings.tableCount);
-    if (rawProfile) {
-      // The cached profile (possible pending local edits) wins at startup.
-      sessionState.setSession({
-        ...sessionState.session,
-        companyName: profile.name || sessionState.session.companyName,
-        taxes: profile.taxes,
-      });
-    }
+    sessionState.setSession({
+      ...session,
+      companyName: profile.name || session.companyName,
+      taxes: settings.taxes,
+    });
   }
 }
 
-export async function hasPendingCompanyProfile(): Promise<boolean> {
-  const entries = await pos.outboxPending(500);
-  return entries.some((entry) => entry.entityType === "companyProfile");
-}
-
-/** Save operational settings locally and enqueue `posSettings/settings`. */
+/** Save POS operational settings locally and enqueue `posSettings/settings`.
+ * Also mirrors the (POS-owned) taxes into the live session immediately. */
 export async function saveOperationalSettings(
   settings: OperationalSettings,
   updatedBy?: string | null,
@@ -65,56 +61,36 @@ export async function saveOperationalSettings(
   await pos.saveSettings(asRecord(payload));
   useSettings.getState().setSettings(settings);
   useSettings.getState().markSaved(updatedAt);
-  useSession.getState().setTableCount(settings.tableCount);
+  const sessionState = useSession.getState();
+  sessionState.setTableCount(settings.tableCount);
+  if (sessionState.session) {
+    sessionState.setSession({ ...sessionState.session, taxes: settings.taxes });
+  }
   return settings;
 }
 
-/** Save the POS-owned business profile and enqueue a merge into the company doc. */
-export async function saveCompanyProfile(
-  profile: CompanyProfileCache,
-  updatedBy?: string | null,
-): Promise<CompanyProfileCache> {
-  const updatedAt = Date.now();
-  const next: CompanyProfileCache = {
-    ...profile,
-    updatedAt,
-    updatedBy: updatedBy ?? null,
-  };
-  await pos.saveCompanyProfile(asRecord(next));
-  useSettings.getState().setProfile(next);
-  useSettings.getState().markSaved(updatedAt);
-  const sessionState = useSession.getState();
-  if (sessionState.session) {
-    sessionState.setSession({
-      ...sessionState.session,
-      companyName: next.name,
-      taxes: next.taxes,
-    });
-  }
-  return next;
-}
-
-/** Cache the cloud company profile on startup unless a local edit is pending.
- * Bootstrap must not echo cloud data back into the outbox. */
-export async function cacheCloudCompanyProfile(
-  name: string,
-  taxes: CompanyProfileCache["taxes"],
-): Promise<void> {
-  if (await hasPendingCompanyProfile()) return;
+/**
+ * Cache the read-only business identity from the Easy2Bill company doc. This is
+ * a local mirror only (kv), never an outbox write — the POS no longer owns or
+ * writes company identity fields.
+ */
+export async function cacheCloudCompanyProfile(company: CompanyProfile): Promise<void> {
   const current = useSettings.getState().profile;
   const next: CompanyProfileCache = {
-    ...current,
-    name: name || current.name,
-    taxes: taxes.length > 0 ? taxes : current.taxes,
+    name: company.name || current.name,
+    email: company.email || current.email,
+    phone: company.phone || current.phone,
+    address: company.address || current.address,
+    city: company.city || current.city,
+    state: company.state || current.state,
+    zipcode: company.zipcode || current.zipcode,
+    website: company.website || current.website,
+    updatedAt: Date.now(),
   };
-  await pos.cacheCompanyProfile(asRecord(next));
+  await pos.kvSet(COMPANY_PROFILE_KEY, JSON.stringify(next));
   useSettings.getState().setProfile(next);
   const sessionState = useSession.getState();
-  if (sessionState.session) {
-    sessionState.setSession({
-      ...sessionState.session,
-      companyName: next.name || sessionState.session.companyName,
-      taxes: next.taxes,
-    });
+  if (sessionState.session && next.name) {
+    sessionState.setSession({ ...sessionState.session, companyName: next.name });
   }
 }

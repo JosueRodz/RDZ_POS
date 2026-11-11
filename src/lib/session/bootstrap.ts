@@ -104,7 +104,7 @@ export async function startTerminalSession(uid: string): Promise<Session> {
   await syncRoster(session.companyId);
   useSession.getState().setSession(session);
   await loadSettings();
-  if (company) await cacheCloudCompanyProfile(company.name, company.taxes);
+  if (company) await cacheCloudCompanyProfile(company);
   return session;
 }
 

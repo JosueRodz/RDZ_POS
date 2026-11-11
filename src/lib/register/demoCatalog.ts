@@ -106,7 +106,10 @@ export async function seedDemoCatalogIfEmpty(): Promise<void> {
   }
 }
 
-export const DEMO_INVENTORY: Omit<InventoryItem, "createdAt" | "updatedAt">[] = [
+export const DEMO_INVENTORY: Omit<
+  InventoryItem,
+  "createdAt" | "updatedAt" | "unitCostCents"
+>[] = [
   {
     id: "inv-beans",
     sku: "BEAN-001",
@@ -168,6 +171,6 @@ export async function seedDemoInventoryIfEmpty(): Promise<void> {
   const existing = await pos.listInventory(false);
   if (existing.length > 0) return;
   for (const item of DEMO_INVENTORY) {
-    await pos.upsertInventoryItem({ ...item, createdAt: 0, updatedAt: 0 });
+    await pos.upsertInventoryItem({ ...item, unitCostCents: 0, createdAt: 0, updatedAt: 0 });
   }
 }

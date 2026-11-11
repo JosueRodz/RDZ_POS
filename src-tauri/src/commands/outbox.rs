@@ -145,6 +145,18 @@ pub fn summary_conn(conn: &Connection) -> Result<OutboxSummary, String> {
     Ok(summary)
 }
 
+/// Move exhausted `failed` rows back to `pending` so the worker retries them
+/// (e.g. after Firestore rules are deployed or an outage clears). Returns the
+/// number requeued.
+pub fn requeue_failed_conn(conn: &Connection) -> Result<usize, String> {
+    conn.execute(
+        "UPDATE outbox SET status = 'pending', attempts = 0, next_retry_at = NULL, last_error = NULL
+         WHERE status = 'failed'",
+        [],
+    )
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn outbox_pending(state: State<'_, DbState>, limit: Option<i64>) -> Result<Vec<OutboxEntry>, String> {
     let conn = super::lock_conn(&state)?;
@@ -167,6 +179,12 @@ pub fn outbox_mark_failed(state: State<'_, DbState>, id: i64, error: String) -> 
 pub fn outbox_summary(state: State<'_, DbState>) -> Result<OutboxSummary, String> {
     let conn = super::lock_conn(&state)?;
     summary_conn(&conn)
+}
+
+#[tauri::command]
+pub fn outbox_requeue_failed(state: State<'_, DbState>) -> Result<usize, String> {
+    let conn = super::lock_conn(&state)?;
+    requeue_failed_conn(&conn)
 }
 
 #[cfg(test)]
@@ -271,5 +289,26 @@ mod tests {
     fn mark_synced_empty_is_noop() {
         let conn = test_conn();
         assert_eq!(mark_synced_conn(&conn, &[]).unwrap(), 0);
+    }
+
+    #[test]
+    fn requeue_failed_moves_back_to_pending() {
+        let conn = test_conn();
+        enqueue_conn(&conn, "posSales", "s1", "s1", &json!({})).unwrap();
+        let id = pending_conn(&conn, 10).unwrap()[0].id;
+        for _ in 0..MAX_ATTEMPTS {
+            conn.execute("UPDATE outbox SET next_retry_at = NULL WHERE id = ?1", params![id])
+                .unwrap();
+            mark_failed_conn(&conn, id, "still down").unwrap();
+        }
+        assert_eq!(summary_conn(&conn).unwrap().failed, 1);
+
+        let moved = requeue_failed_conn(&conn).unwrap();
+        assert_eq!(moved, 1);
+        let summary = summary_conn(&conn).unwrap();
+        assert_eq!(summary.failed, 0);
+        assert_eq!(summary.pending, 1);
+        // Reset so it is immediately due again.
+        assert_eq!(pending_conn(&conn, 10).unwrap().len(), 1);
     }
 }

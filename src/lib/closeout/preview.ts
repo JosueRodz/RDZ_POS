@@ -1,4 +1,4 @@
-import type { PaymentType, ReversalRecord, SaleRecord, TaxLine } from "@/lib/types";
+import type { PaymentType, ReversalRecord, SaleRecord } from "@/lib/types";
 
 export const PAYMENT_METHODS: PaymentType[] = ["cash", "card", "ath_movil"];
 
@@ -118,36 +118,88 @@ export function computePreview(input: CloseoutPreviewInput): CloseoutPreview {
   };
 }
 
+export interface DayAggregate {
+  sales: SaleRecord[];
+  paymentCounts: Partial<Record<PaymentType, number>>;
+  taxes: { name: string; percentage: number; amountCents: number }[];
+  tipCents: number;
+}
+
+/** Aggregate a day's sales into counts, tax components, and tips for the
+ * Z-report. Reuses the same local-day bounds as the closeout preview. */
+export function aggregateDay(
+  sales: SaleRecord[],
+  reversals: ReversalRecord[],
+  businessDate: string,
+): DayAggregate {
+  const bounds = dayBounds(businessDate);
+  const daySales = sales.filter((sale) => isWithinDay(sale.createdAt, bounds));
+  const paymentCounts: Partial<Record<PaymentType, number>> = {};
+  const taxAgg = new Map<string, { name: string; percentage: number; amountCents: number }>();
+  let tipCents = 0;
+  for (const sale of daySales) {
+    paymentCounts[sale.paymentType] = (paymentCounts[sale.paymentType] ?? 0) + 1;
+    tipCents += sale.tipCents;
+    for (const tax of sale.taxes) {
+      const key = `${tax.name}|${tax.percentage}`;
+      const current = taxAgg.get(key);
+      if (current) current.amountCents += tax.amountCents;
+      else taxAgg.set(key, { name: tax.name, percentage: tax.percentage, amountCents: tax.amountCents });
+    }
+  }
+  void reversals;
+  return { sales: daySales, paymentCounts, taxes: [...taxAgg.values()], tipCents };
+}
+
 const centsToDecimal = (cents: number): number => Math.round(cents) / 100;
 
-export interface InvoiceLine {
-  id: string;
-  name: string;
+/** Easy2Bill StoredInvoiceItem shape (description/quantity/unitPrice/total). */
+export interface InvoiceItem {
+  description: string;
   quantity: number;
   unitPrice: number;
   total: number;
   taxable: boolean;
 }
 
+export interface InvoiceTax {
+  name: string;
+  percentage: number;
+  amount: number;
+}
+
+/**
+ * A Daily Summary Invoice shaped to match Easy2Bill's `Invoice` document so it
+ * appears in the Easy2Bill invoice list (which filters by `userId` and orders
+ * by `issueDate`) and links to the chosen client. Extra POS fields
+ * (type/businessDate/saleIds/closeoutId/salesCount/tip) are additive.
+ */
 export interface DailyInvoiceDraft {
   id: string;
+  invoiceNumber: string;
   type: "daily-summary";
   companyId: string;
   userId: string;
   terminalId: string;
   locationId: string;
   staffId: string;
+  clientId: string;
+  clientName: string;
+  issueDate: string;
+  dueDate: string;
   businessDate: string;
   closeoutId: string;
   saleIds: string[];
   salesCount: number;
-  lines: InvoiceLine[];
+  items: InvoiceItem[];
   subtotal: number;
-  taxes: TaxLine[];
+  taxRate: number;
   taxAmount: number;
+  taxes: InvoiceTax[];
   tip: number;
-  total: number;
+  totalAmount: number;
   status: "paid";
+  notes: string;
   createdAt: string;
   paidAt: string;
   updatedAt: string;
@@ -155,6 +207,7 @@ export interface DailyInvoiceDraft {
 
 export interface InvoiceDraftStamps {
   invoiceId: string;
+  invoiceNumber: string;
   closeoutId: string;
   businessDate: string;
   companyId: string;
@@ -162,13 +215,15 @@ export interface InvoiceDraftStamps {
   terminalId: string;
   locationId: string;
   staffId: string;
+  clientId: string;
+  clientName: string;
   createdAt: string;
   paidAt: string;
 }
 
 /**
- * One line per payment method (net sales, excluding tips), exact tax
- * components summed from the per-sale tax lines. total = subtotal + tax;
+ * One item line per payment method (net sales, excluding tips), exact tax
+ * components summed from the per-sale tax lines. totalAmount = subtotal + tax;
  * tips are metadata only and excluded from the total.
  */
 export function buildDailyInvoiceDraft(
@@ -194,14 +249,12 @@ export function buildDailyInvoiceDraft(
     }
   }
 
-  const lines: InvoiceLine[] = [];
+  const items: InvoiceItem[] = [];
   for (const method of PAYMENT_METHODS) {
     if (netByPayment[method] <= 0) continue;
     const count = countByPayment[method];
-    const description = `${PAYMENT_LABELS[method]} sales (${count} transaction${count === 1 ? "" : "s"})`;
-    lines.push({
-      id: `line-${method}`,
-      name: description,
+    items.push({
+      description: `${PAYMENT_LABELS[method]} sales (${count} transaction${count === 1 ? "" : "s"})`,
       quantity: 1,
       unitPrice: centsToDecimal(netByPayment[method]),
       total: centsToDecimal(netByPayment[method]),
@@ -214,35 +267,40 @@ export function buildDailyInvoiceDraft(
     .map((tax) => ({
       name: tax.name,
       percentage: tax.percentage,
-      amountCents: tax.amountCents,
+      amount: centsToDecimal(tax.amountCents),
     }));
 
   const subtotalCents = PAYMENT_METHODS.reduce((sum, m) => sum + netByPayment[m], 0);
-  const taxAmountCents = taxes.reduce((sum, tax) => sum + tax.amountCents, 0);
+  const taxAmountCents = [...taxAgg.values()].reduce((sum, tax) => sum + tax.amountCents, 0);
+  const taxRate =
+    subtotalCents > 0 ? Math.round((taxAmountCents / subtotalCents) * 10000) / 100 : 0;
 
   return {
     id: stamps.invoiceId,
+    invoiceNumber: stamps.invoiceNumber,
     type: "daily-summary",
     companyId: stamps.companyId,
     userId: stamps.userId,
     terminalId: stamps.terminalId,
     locationId: stamps.locationId,
     staffId: stamps.staffId,
+    clientId: stamps.clientId,
+    clientName: stamps.clientName,
+    issueDate: stamps.businessDate,
+    dueDate: stamps.businessDate,
     businessDate: stamps.businessDate,
     closeoutId: stamps.closeoutId,
     saleIds: sales.map((sale) => sale.id),
     salesCount: sales.length,
-    lines,
+    items,
     subtotal: centsToDecimal(subtotalCents),
-    taxes: taxes.map((tax) => ({
-      name: tax.name,
-      percentage: tax.percentage,
-      amountCents: tax.amountCents,
-    })),
+    taxRate,
     taxAmount: centsToDecimal(taxAmountCents),
+    taxes,
     tip: centsToDecimal(tipCents),
-    total: centsToDecimal(subtotalCents + taxAmountCents),
+    totalAmount: centsToDecimal(subtotalCents + taxAmountCents),
     status: "paid",
+    notes: `Daily summary - ${sales.length} sale(s)`,
     createdAt: stamps.createdAt,
     paidAt: stamps.paidAt,
     updatedAt: stamps.createdAt,

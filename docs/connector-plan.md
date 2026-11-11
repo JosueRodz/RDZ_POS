@@ -96,7 +96,7 @@ One generic POS installer connects to any Easy2Bill company:
 
 ### C1 - Config plumbing
 
-Status: Not started
+Status: Complete (pending user verification)
 
 Tasks:
 
@@ -114,7 +114,7 @@ Tasks:
 
 ### C2 - Discovery + Connector tab
 
-Status: Not started
+Status: Complete (pending user verification)
 
 Tasks:
 
@@ -126,7 +126,7 @@ Tasks:
 
 ### C3 - Sign-in lifecycle
 
-Status: Not started
+Status: Complete (pending user verification)
 
 Tasks:
 
@@ -140,7 +140,7 @@ Tasks:
 
 ### C4 - First-run wizard
 
-Status: Not started
+Status: Complete (pending user verification)
 
 Tasks:
 
@@ -176,7 +176,7 @@ Tasks:
 
 ## 8. Test Matrix
 
-- [ ] `discoverConfig` maps init.json fields; surfaces Hosting-not-enabled.
+- [x] `discoverConfig` maps init.json fields; surfaces Hosting-not-enabled.
 - [x] Resolution order: saved connector beats env; env used when no connector.
 - [ ] Emulator environment connects to host:port from config.
 - [x] Sign-in without companyId -> rejected, no session.
@@ -184,7 +184,7 @@ Tasks:
 - [ ] Disconnect removes config, keeps SQLite data, stops sync worker.
 - [ ] First-run wizard blocks staff selection until configured or skipped to
       dev mode.
-- [ ] `npm test`, `cargo test --quiet`, `npm run build`, `npm run test:emulator`.
+- [x] `npm test`, `cargo test --quiet`, `npm run build`, `npm run test:emulator`.
 
 ## 9. Decision Log
 
@@ -196,6 +196,7 @@ Tasks:
 | 2026-11-05 | Passwords never stored; rely on Firebase Auth session persistence |
 | 2026-11-05 | Connector is manager-only; first-run wizard on the login screen |
 | 2026-11-05 | MCP agent tokens explicitly out of scope for the POS |
+| 2026-11-06 | POS stops writing the company profile: business identity + taxes are read from Easy2Bill's company doc (General is a read-only mirror); taxes + the daily-invoice client are now POS operational settings (posSettings). The companyProfile merge write and its outbox route are no longer used by the POS |
 
 ## 10. Progress Log
 

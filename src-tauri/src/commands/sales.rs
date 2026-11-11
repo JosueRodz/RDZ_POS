@@ -339,6 +339,16 @@ mod tests {
     }
 
     #[test]
+    fn sale_payload_omits_fired_flag() {
+        // The kitchen `fired` flag is tab lifecycle only; it must never reach
+        // the Firestore sale document.
+        let mut sale = test_sale("sale-1");
+        sale.items[0].fired = true;
+        let json = sale_firestore_payload(&sale).to_string();
+        assert!(!json.contains("fired"));
+    }
+
+    #[test]
     fn list_sales_orders_newest_first() {
         let conn = test_conn();
         let mut a = test_sale("sale-a");

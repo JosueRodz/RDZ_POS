@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/money";
+import { enqueueReceipt } from "@/lib/print/kitchen";
 import { pos } from "@/lib/tauri";
 import type {
   CartLine,
@@ -388,6 +389,19 @@ export function ReportsScreen() {
   const [invoiceLinks, setInvoiceLinks] = useState<Record<string, InvoiceLink>>(
     {},
   );
+  const [receiptBusy, setReceiptBusy] = useState<string | null>(null);
+
+  async function onPrintReceipt(sale: SaleRecord) {
+    setReceiptBusy(sale.id);
+    try {
+      await enqueueReceipt({ sale, storeName: session?.companyName ?? "" });
+      toast.success("Receipt queued for printing");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setReceiptBusy(null);
+    }
+  }
 
   const loadReports = useCallback(async () => {
     setLoading(true);
@@ -1028,22 +1042,36 @@ export function ReportsScreen() {
                             {money(sale.totalCents)}
                           </td>
                           <td className="px-5 py-3 text-right">
-                            {invoice ? (
-                              <span className="inline-flex rounded-full bg-green-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-green-700">
-                                Invoiced
-                              </span>
-                            ) : isRealSale ? (
-                              <span
-                                className="inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-600"
-                                title="Included in the daily invoice when the register closes"
-                              >
-                                Pending close
-                              </span>
-                            ) : (
-                              <span className="inline-flex rounded-full bg-gray-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                                Completed
-                              </span>
-                            )}
+                            <div className="flex items-center justify-end gap-2">
+                              {invoice ? (
+                                <span className="inline-flex rounded-full bg-green-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-green-700">
+                                  Invoiced
+                                </span>
+                              ) : isRealSale ? (
+                                <span
+                                  className="inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-600"
+                                  title="Included in the daily invoice when the register closes"
+                                >
+                                  Pending close
+                                </span>
+                              ) : (
+                                <span className="inline-flex rounded-full bg-gray-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                                  Completed
+                                </span>
+                              )}
+                              {isRealSale ? (
+                                <Button
+                                  variant="outline"
+                                  disabled={receiptBusy === sale.id}
+                                  onClick={() => void onPrintReceipt(sale)}
+                                  className="h-auto rounded-lg border-gray-200 px-2 py-1 text-[10px] font-bold text-gray-600 hover:bg-gray-50 flex items-center gap-1"
+                                  title="Print a customer receipt"
+                                >
+                                  <ReceiptText className="w-3.5 h-3.5" />
+                                  {receiptBusy === sale.id ? "..." : "Receipt"}
+                                </Button>
+                              ) : null}
+                            </div>
                           </td>
                         </tr>
                       );

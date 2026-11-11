@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, CalendarClock, RefreshCw, Table as TableIcon } from "lucide-react";
+import { AlertTriangle, CalendarClock, Printer, RefreshCw, Table as TableIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,10 +17,12 @@ import {
   todayBusinessDate,
 } from "@/lib/closeout/preview";
 import { formatMoney } from "@/lib/money";
+import { enqueueZReport } from "@/lib/print/kitchen";
 import { sameTabScope } from "@/lib/register/tabs";
 import { pos } from "@/lib/tauri";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/store/session";
+import { useSettings } from "@/store/settings";
 import type { CloseoutRecord, ReversalRecord, SaleRecord } from "@/lib/types";
 
 const FIELD_CLASS =
@@ -41,6 +43,7 @@ export function CloseoutScreen() {
   const t = useI18n((s) => s.t);
   const locale = useI18n((s) => s.locale);
   const session = useSession((s) => s.session);
+  const settings = useSettings((s) => s.settings);
   const navigate = useNavigate();
   const money = (cents: number) => formatMoney(cents, locale);
 
@@ -58,6 +61,37 @@ export function CloseoutScreen() {
   const [countedInput, setCountedInput] = useState("");
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [printingZ, setPrintingZ] = useState<string | null>(null);
+
+  async function onPrintZ(record: CloseoutRecord) {
+    setPrintingZ(record.id);
+    try {
+      const daySaleIds = sales
+        .filter((sale) => sale.createdAt.slice(0, 10) === record.businessDate)
+        .map((sale) => sale.id);
+      let invoiceId: string | null = null;
+      for (const saleId of daySaleIds.slice(0, 10)) {
+        const link = await pos.getInvoiceLink(saleId).catch(() => null);
+        if (link) {
+          invoiceId = link.invoiceId;
+          break;
+        }
+      }
+      await enqueueZReport({
+        record,
+        sales,
+        reversals,
+        floatCents,
+        storeName: session?.companyName ?? "",
+        invoiceId,
+      });
+      toast.success(`Z-report ${record.businessDate} queued`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPrintingZ(null);
+    }
+  }
 
   const load = useCallback(async () => {
     if (!session) return;
@@ -182,10 +216,14 @@ export function CloseoutScreen() {
         locationId: session.locationId,
         createdAt,
       };
-      const invoice = priorClose
-        ? null
-        : (buildDailyInvoiceDraft(daySales, {
+      // Supplemental model: invoice only the day's sales not yet linked. First
+      // close = whole day; a later close after new sales = the new delta.
+      const invoiced = new Set(await pos.listInvoicedSaleIds());
+      const unlinkedDaySales = daySales.filter((sale) => !invoiced.has(sale.id));
+      const invoice = unlinkedDaySales.length
+        ? (buildDailyInvoiceDraft(unlinkedDaySales, {
             invoiceId: "",
+            invoiceNumber: "",
             closeoutId: closeout.id,
             businessDate,
             companyId: session.companyId,
@@ -193,18 +231,23 @@ export function CloseoutScreen() {
             terminalId: session.terminalId,
             locationId: session.locationId,
             staffId: session.staffId,
+            clientId: settings.invoiceClient.clientId,
+            clientName: settings.invoiceClient.clientName,
             createdAt,
             paidAt: createdAt,
-          }) as unknown as Record<string, unknown>);
+          }) as unknown as Record<string, unknown>)
+        : null;
       const result = await pos.closeDay({
         closeout,
         invoice,
-        saleIds: daySales.map((sale) => sale.id),
+        saleIds: unlinkedDaySales.map((sale) => sale.id),
       });
       toast.success(
         result.invoiceId
-          ? `Day closed · invoice ${result.invoiceId}`
-          : "Day closed (re-close: no new invoice)",
+          ? priorClose
+            ? `Re-closed · supplemental invoice ${result.invoiceId}`
+            : `Day closed · invoice ${result.invoiceId}`
+          : "Day closed (no new sales to invoice)",
       );
       setCountedInput("");
       setReason("");
@@ -440,13 +483,24 @@ export function CloseoutScreen() {
                           reversals · {record.staffId}
                         </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <div className="font-bold text-gray-800">
-                          {money(record.cashCountCents)}
+                      <div className="text-right shrink-0 flex flex-col items-end gap-1.5">
+                        <div>
+                          <div className="font-bold text-gray-800">
+                            {money(record.cashCountCents)}
+                          </div>
+                          <div className="text-xs text-gray-400">
+                            counted of {money(totalCents)} total
+                          </div>
                         </div>
-                        <div className="text-xs text-gray-400">
-                          counted of {money(totalCents)} total
-                        </div>
+                        <Button
+                          variant="outline"
+                          disabled={printingZ === record.id}
+                          onClick={() => void onPrintZ(record)}
+                          className="h-auto px-2.5 py-1 rounded-lg text-xs font-bold text-gray-600 border-gray-200 hover:bg-gray-50 flex items-center gap-1.5"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          {printingZ === record.id ? "Queuing." : "Print Z"}
+                        </Button>
                       </div>
                     </li>
                   );

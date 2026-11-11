@@ -265,6 +265,29 @@ await roundtrip(
   { invoiceId: `INV-${stamp}-0001` },
 );
 
+await roundtrip(
+  "expenses (COGS from inventory count)",
+  `companies/${COMPANY}/expenses`,
+  `EXP-COGS-${stamp}`,
+  {
+    id: `EXP-COGS-${stamp}`,
+    companyId: COMPANY,
+    createdBy: "user-demo",
+    userId: "user-demo",
+    issueDate: "2026-11-06",
+    date: "2026-11-06",
+    description: "Cost of goods sold (2026-11-06)",
+    category: "Cost of Goods Sold",
+    vendor: "Internal - Inventory",
+    subtotal: 420.5,
+    taxAmount: 0,
+    totalAmount: 420.5,
+    status: "paid",
+    notes: "From inventory count",
+  },
+  { category: "Cost of Goods Sold", totalAmount: 420.5, status: "paid" },
+);
+
 // companyProfile: merge into the company root without touching other fields.
 const companyRef = doc(db, "companies", COMPANY);
 await setDoc(companyRef, { name: "Old Name", ez2billOnly: "keep-me", taxes: [] });
