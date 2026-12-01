@@ -174,7 +174,12 @@ export function LoginScreen() {
     return (
       <div className="flex min-h-dvh w-full items-center justify-center overflow-y-auto bg-linear-to-br from-orange-50 to-white p-6">
         <div className="flex max-h-[calc(100dvh-3rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-xl">
-          <div className="shrink-0 border-b border-gray-100 bg-orange-50/30 px-8 py-6 text-center">
+          <div className="shrink-0 bg-[#f8ebdc] px-8 py-6 text-center">
+            <img
+              src="/rdz-pos-mascot-concept.webp"
+              alt="RDZ POS"
+              className="mx-auto mb-3 h-44 w-auto [mask-image:linear-gradient(to_bottom,black_85%,transparent)]"
+            />
             <span className="mb-2 block w-full text-2xl font-bold text-gray-900">
               RDZ POS — {t("login.welcome")}
             </span>

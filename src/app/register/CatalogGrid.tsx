@@ -3,10 +3,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Plus } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/money";
-import type { CatalogItem, Locale } from "@/lib/types";
+import type { CatalogItem } from "@/lib/types";
 
-export function localizedItemName(item: CatalogItem, locale: Locale): string {
-  return locale === "es" && item.nameEs ? item.nameEs : item.name;
+export function localizedItemName(item: CatalogItem): string {
+  return item.name;
 }
 
 interface CatalogGridProps {
@@ -27,7 +27,7 @@ export function CatalogGrid({ items, onSelect }: CatalogGridProps) {
         className="flex-col flex min-w-0 shrink-1 relative bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm transition transition-all hover:shadow-md p-4 gap-2"
       >
       <span className="block truncate font-bold text-gray-800">
-      {localizedItemName(item, locale)}
+      {localizedItemName(item)}
       </span>
       <span className="block truncate text-xs leading-none text-gray-500 mt-2">
       {item.modifiers.length > 0 ? item.modifiers.map((modifier) => modifier.name).join(" · ") : "—"}

@@ -257,12 +257,47 @@ CREATE TABLE IF NOT EXISTS inventory_counts (
 CREATE INDEX IF NOT EXISTS idx_inventory_counts_end ON inventory_counts(period_end);
 "#;
 
-const MIGRATIONS: &[&str] = &[V1_SCHEMA, V2_SCHEMA, V3_SCHEMA, V4_SCHEMA, V5_SCHEMA];
+const V6_SCHEMA: &str = r#"
+ALTER TABLE catalog_items DROP COLUMN name_es;
+ALTER TABLE catalog_modifiers DROP COLUMN name_es;
+ALTER TABLE categories DROP COLUMN name_es;
+ALTER TABLE inventory_items DROP COLUMN name_es;
+"#;
+
+const V7_SCHEMA: &str = r#"
+ALTER TABLE inventory_items ADD COLUMN par_level REAL NOT NULL DEFAULT 0;
+ALTER TABLE inventory_items ADD COLUMN purchase_unit TEXT;
+ALTER TABLE inventory_items ADD COLUMN purchase_to_stock REAL;
+ALTER TABLE inventory_items ADD COLUMN usage_unit TEXT;
+ALTER TABLE inventory_items ADD COLUMN supplier TEXT;
+CREATE TABLE IF NOT EXISTS catalog_stock_links (
+  catalog_item_id TEXT PRIMARY KEY,
+  stock_item_id TEXT NOT NULL REFERENCES inventory_items(id),
+  qty           REAL NOT NULL DEFAULT 1,
+  updated_at     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_catalog_stock_links_stock ON catalog_stock_links(stock_item_id);
+"#;
+
+const V8_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS recipes (
+  catalog_item_id TEXT PRIMARY KEY,
+  lines_json      TEXT NOT NULL DEFAULT '[]',
+  updated_at       INTEGER NOT NULL
+);
+ALTER TABLE catalog_items ADD COLUMN manual_86 INTEGER NOT NULL DEFAULT 0;
+"#;
+
+const MIGRATIONS: &[&str] = &[V1_SCHEMA, V2_SCHEMA, V3_SCHEMA, V4_SCHEMA, V5_SCHEMA, V6_SCHEMA, V7_SCHEMA, V8_SCHEMA];
 
 pub fn run_migrations(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|e| e.to_string())?;
+    if version as usize == MIGRATIONS.len() {
+        let _ = conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
+        return Ok(());
+    }
     for (i, sql) in MIGRATIONS.iter().enumerate() {
         let target = (i + 1) as i64;
         if version >= target {
@@ -271,6 +306,9 @@ pub fn run_migrations(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(sql).map_err(|e| e.to_string())?;
         conn.pragma_update(None, "user_version", target)
             .map_err(|e| e.to_string())?;
+    }
+    if version == 0 {
+        let _ = conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
     }
     Ok(())
 }
@@ -289,16 +327,16 @@ mod tests {
                    'kv','staff','catalog_items','catalog_modifiers','sales','sale_items',
                    'tabs','reversals','closeouts','invoice_links','outbox',
                    'categories','inventory_items','stock_movements','reservations',
-                   'print_jobs','inventory_counts')",
+                   'print_jobs','inventory_counts','catalog_stock_links','recipes')",
                 [],
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(count, 17);
+        assert_eq!(count, 19);
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 5);
+        assert_eq!(version, 8);
     }
 
     #[test]

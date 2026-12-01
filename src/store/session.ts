@@ -33,7 +33,7 @@ interface SessionState {
   clearSession: () => void;
 }
 
-function clampTableCount(value: unknown): number {
+export function clampTableCount(value: unknown): number {
   const parsed =
     typeof value === "number"
       ? value

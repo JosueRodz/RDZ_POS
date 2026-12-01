@@ -45,6 +45,8 @@ service cloud.firestore {
       // Mutable POS records
       match /posTabs/{id}             { allow read, create, update: if isMemberOf(companyId); }
       match /posCatalog/{id}          { allow read, create, update: if isMemberOf(companyId); }
+      match /posCatalogLinks/{id}     { allow read, create, update: if isMemberOf(companyId); }
+      match /posRecipes/{id}          { allow read, create, update: if isMemberOf(companyId); }
       match /posStaff/{id}            { allow read, create, update: if isMemberOf(companyId); }
       match /posInventory/{id}        { allow read, create, update: if isMemberOf(companyId); }
       match /posReservations/{id}     { allow read, create, update: if isMemberOf(companyId); }

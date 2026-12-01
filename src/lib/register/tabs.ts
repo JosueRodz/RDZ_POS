@@ -9,28 +9,16 @@ import type {
 } from "@/lib/types";
 import type { TaxRate } from "@/lib/money";
 import {
-  DEFAULT_TABLE_COUNT,
   MAX_TABLE_COUNT,
   MIN_TABLE_COUNT,
+  clampTableCount,
   type Session,
 } from "@/store/session";
 
 const TABLE_LABEL_PREFIX = "Table ";
 export const TAKEOUT_LABEL = "Takeout";
 
-export function normalizeTableNumber(value: unknown): number {
-  const parsed =
-    typeof value === "number"
-      ? value
-      : typeof value === "string"
-        ? Number(value.trim())
-        : Number.NaN;
-  if (!Number.isFinite(parsed)) return DEFAULT_TABLE_COUNT;
-  const integer = Math.trunc(parsed);
-  if (integer < MIN_TABLE_COUNT) return MIN_TABLE_COUNT;
-  if (integer > MAX_TABLE_COUNT) return MAX_TABLE_COUNT;
-  return integer;
-}
+export const normalizeTableNumber = clampTableCount;
 
 export function tableLabelForNumber(number: unknown): string {
   return `${TABLE_LABEL_PREFIX}${normalizeTableNumber(number)}`;

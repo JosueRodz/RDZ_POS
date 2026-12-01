@@ -6,6 +6,7 @@ use crate::db::DbState;
 use crate::models::{CartLine, SaleRecord, TaxLine};
 
 use super::outbox::enqueue_conn;
+use super::inventory::deduct_linked_stock_tx;
 
 pub fn cents_to_decimal(cents: i64) -> f64 {
     cents as f64 / 100.0
@@ -120,6 +121,15 @@ pub fn create_sale_conn(conn: &Connection, sale: &SaleRecord) -> Result<(), Stri
         )
         .map_err(|e| e.to_string())?;
     }
+
+    // Sellable 1:1 links: deduct bottled/canned stock atomically with the sale.
+    // Runs only on first insert (retry early-returns above), so it is idempotent.
+    let deduct: Vec<(String, f64)> = sale
+        .items
+        .iter()
+        .map(|l| (l.catalog_item_id.clone(), l.quantity as f64))
+        .collect();
+    deduct_linked_stock_tx(&tx, &sale.id, &sale.staff_id, &deduct)?;
 
     enqueue_conn(&tx, "posSales", &sale.id, &sale.id, &sale_firestore_payload(sale))?;
     tx.commit().map_err(|e| e.to_string())
@@ -298,6 +308,74 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].entity_type, "posSales");
         assert_eq!(entries[0].idempotency_key, "sale-1");
+    }
+
+    #[test]
+    fn sellable_link_deducts_stock_atomically() {
+        use crate::commands::inventory::{
+            list_stock_movements_conn, set_catalog_stock_link_conn, upsert_inventory_item_conn,
+        };
+        use crate::models::InventoryItem;
+        let conn = test_conn();
+        upsert_inventory_item_conn(
+            &conn,
+            &InventoryItem {
+                id: "inv-1".into(),
+                sku: None,
+                name: "Cola".into(),
+                category_id: None,
+                unit: "pcs".into(),
+                quantity: 10.0,
+                min_threshold: 2.0,
+                active: true,
+                unit_cost_cents: 100,
+                par_level: 12.0,
+                purchase_unit: None,
+                purchase_to_stock: None,
+                usage_unit: None,
+                supplier: None,
+                created_at: 0,
+                updated_at: 0,
+            },
+        )
+        .unwrap();
+        set_catalog_stock_link_conn(&conn, "item-1", Some("inv-1"), 1.0).unwrap();
+
+        let sale = test_sale("sale-1");
+        create_sale_conn(&conn, &sale).unwrap();
+
+        // 2 units sold x qty 1 => 8 left.
+        let movements = list_stock_movements_conn(&conn, Some("inv-1"), 10).unwrap();
+        assert_eq!(movements.len(), 1);
+        assert_eq!(movements[0].kind, "sale");
+        assert_eq!(movements[0].quantity, 2.0);
+        let qty: f64 = conn
+            .query_row("SELECT quantity FROM inventory_items WHERE id = 'inv-1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(qty, 8.0);
+        // Stock + movement outbox rows ride the same commit.
+        let entries = pending_conn(&conn, 20).unwrap();
+        assert!(entries.iter().any(|e| e.entity_type == "posStockMovements"));
+        assert!(entries.iter().any(|e| e.entity_type == "posInventory"));
+
+        // Retry is idempotent: no double deduct.
+        create_sale_conn(&conn, &sale).unwrap();
+        let qty2: f64 = conn
+            .query_row("SELECT quantity FROM inventory_items WHERE id = 'inv-1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(qty2, 8.0);
+        assert_eq!(list_stock_movements_conn(&conn, Some("inv-1"), 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn unlinked_sale_deducts_nothing() {
+        
+        let conn = test_conn();
+        create_sale_conn(&conn, &test_sale("sale-9")).unwrap();
+        let entries = pending_conn(&conn, 10).unwrap();
+        // Only the sale itself was enqueued.
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].entity_type, "posSales");
     }
 
     #[test]

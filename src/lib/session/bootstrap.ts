@@ -9,7 +9,7 @@ import { cacheCloudCompanyProfile, loadSettings } from "@/lib/settings/persist";
 import { stopSyncWorker } from "@/lib/sync/worker";
 import { pos } from "@/lib/tauri";
 import type { StaffRole } from "@/lib/types";
-import { useSession, type Session, DEFAULT_TABLE_COUNT, MIN_TABLE_COUNT, MAX_TABLE_COUNT, TABLE_COUNT_KEY } from "@/store/session";
+import { useSession, type Session, DEFAULT_TABLE_COUNT, clampTableCount, TABLE_COUNT_KEY } from "@/store/session";
 
 const KV = {
   companyId: "companyId",
@@ -24,20 +24,6 @@ const KV = {
 
 function parseTableCount(value: string | null): number {
   return clampTableCount(Number(value));
-}
-
-function clampTableCount(value: unknown): number {
-  const parsed =
-    typeof value === "number"
-      ? value
-      : typeof value === "string"
-        ? Number(value.trim())
-        : Number.NaN;
-  if (!Number.isFinite(parsed)) return DEFAULT_TABLE_COUNT;
-  const integer = Math.trunc(parsed);
-  if (integer < MIN_TABLE_COUNT) return MIN_TABLE_COUNT;
-  if (integer > MAX_TABLE_COUNT) return MAX_TABLE_COUNT;
-  return integer;
 }
 
 export async function persistTableCount(value: unknown): Promise<void> {

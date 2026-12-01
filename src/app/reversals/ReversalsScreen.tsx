@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format/date";
 import { formatMoney } from "@/lib/money";
 import { pos } from "@/lib/tauri";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, type DictKey } from "@/lib/i18n";
 import { useSettings } from "@/store/settings";
 import type { ReversalRecord, ReversalType } from "@/lib/types";
 
@@ -16,17 +16,17 @@ const TYPE_CHIP: Record<ReversalType, string> = {
   payout: "bg-blue-50 border-blue-200 text-blue-700",
 };
 
-const TYPE_LABEL: Record<ReversalType, string> = {
-  void: "Void",
-  refund: "Refund",
-  payout: "Payout",
+const TYPE_LABEL: Record<ReversalType, DictKey> = {
+  void: "reversals.void",
+  refund: "reversals.refund",
+  payout: "reversals.payout",
 };
 
-const FILTERS: { id: ReversalFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "void", label: "Voids" },
-  { id: "refund", label: "Refunds" },
-  { id: "payout", label: "Payouts" },
+const FILTERS: { id: ReversalFilter; label: DictKey }[] = [
+  { id: "all", label: "reversals.all" },
+  { id: "void", label: "reversals.voids" },
+  { id: "refund", label: "reversals.refunds" },
+  { id: "payout", label: "reversals.payouts" },
 ];
 
 const SECTION_CARD = "bg-white border border-gray-100 rounded-2xl p-5 shadow-sm";
@@ -86,7 +86,7 @@ export function ReversalsScreen() {
         </div>
         <Button
           variant="ghost"
-          title="Refresh"
+          title={t("common.refresh")}
           onClick={() => void load()}
           className="p-2 hover:bg-gray-100 rounded-full"
         >
@@ -107,7 +107,7 @@ export function ReversalsScreen() {
                     : "h-auto px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition"
                 }
               >
-                {label} ({counts[id]})
+                {t(label)} ({counts[id]})
               </Button>
             ))}
           </div>
@@ -115,7 +115,7 @@ export function ReversalsScreen() {
           <div className={SECTION_CARD}>
             {visible.length === 0 ? (
               <p className="py-10 text-center text-sm text-gray-400">
-                {loading ? "Loading reversals." : t("reversals.empty")}
+                {loading ? t("reversals.loading") : t("reversals.empty")}
               </p>
             ) : (
               <ul className="divide-y divide-gray-100">
@@ -128,18 +128,18 @@ export function ReversalsScreen() {
                       <span
                         className={`inline-flex shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${TYPE_CHIP[record.type]}`}
                       >
-                        {TYPE_LABEL[record.type]}
+                        {t(TYPE_LABEL[record.type])}
                       </span>
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-gray-800 truncate">
-                          {record.reason || (record.saleId ? "Sale reversal" : "Tab void")}
+                          {record.reason || (record.saleId ? t("reversals.saleReversal") : t("reversals.tabVoid"))}
                         </div>
                         <div className="text-xs text-gray-400 mt-0.5">
                           {formatDateTime(record.createdAt, settings.dateFormat, locale)}
                           {" · "}
                           {record.saleId
-                            ? `sale ${record.saleId.slice(0, 8)}`
-                            : "no sale (tab void)"}
+                            ? t("reversals.saleRef", { id: record.saleId.slice(0, 8) })
+                            : t("reversals.noSaleTabVoid")}
                           {record.staffId ? ` · ${record.staffId.slice(0, 6)}` : ""}
                         </div>
                       </div>
@@ -154,8 +154,7 @@ export function ReversalsScreen() {
           </div>
 
           <p className="text-xs text-gray-400">
-            Reversals are append-only: voids, refunds, and payouts never modify
-            the original sale. Tab voids show without a sale reference.
+            {t("reversals.appendOnlyNote")}
           </p>
         </div>
       </div>

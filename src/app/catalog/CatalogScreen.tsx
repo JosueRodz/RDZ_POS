@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
+  ClipboardList,
   Edit2,
   Eye,
   PackagePlus,
@@ -8,6 +9,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Truck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -20,15 +22,17 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useI18n } from "@/lib/i18n";
+import { ManagerPinPrompt } from "@/components/ManagerPinPrompt";
+import { useI18n, type DictKey } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/format/date";
 import {
-  STOCK_STATUS_LABEL,
   formatQuantity,
   stockStatus,
   stockStatusClasses,
   type StockStatus,
 } from "@/lib/inventory/status";
+import { receiveLineToStock } from "@/lib/inventory/receiving";
+import { belowParCount, buildOrderList } from "@/lib/inventory/order";
 import { formatMoney } from "@/lib/money";
 import { loadCategoriesWithSeed } from "@/lib/register/categories";
 import { seedDemoCatalogIfEmpty, seedDemoInventoryIfEmpty } from "@/lib/register/demoCatalog";
@@ -39,7 +43,10 @@ import { useSession } from "@/store/session";
 import { INVENTORY_UNITS } from "@/lib/types";
 import type {
   CatalogItem,
+  CatalogModifier,
+  CatalogStockLink,
   Category,
+  Recipe,
   InventoryItem,
   InventoryUnit,
   InventoryValuation,
@@ -53,6 +60,28 @@ const DISABLED_FIELD_CLASS =
   "w-full px-3 py-2 border rounded-lg bg-gray-100 text-sm text-gray-500 cursor-not-allowed";
 const LABEL_CLASS =
   "block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1";
+
+const REASON_LABEL: Record<string, DictKey> = {
+  "Receiving from Supplier": "catalog.reasonReceiving",
+  "Stock Correction": "catalog.reasonCorrection",
+  Transfer: "catalog.reasonTransfer",
+  Other: "catalog.reasonOther",
+  "Spoilage / Expiry": "catalog.reasonSpoilage",
+  "Damaged during prep": "catalog.reasonDamaged",
+  "Overstock / Old Batch": "catalog.reasonOverstock",
+};
+
+const KIND_LABEL: Record<string, DictKey> = {
+  add: "catalog.kindAdd",
+  remove: "catalog.kindRemove",
+  waste: "catalog.kindWaste",
+};
+
+const STATUS_KEY: Record<StockStatus, DictKey> = {
+  critical: "catalog.critical",
+  low: "catalog.lowStock",
+  stable: "catalog.stable",
+};
 
 const ADJUST_REASONS = [
   "Receiving from Supplier",
@@ -80,25 +109,39 @@ type MenuDialog = { mode: "new" } | { mode: "edit"; item: CatalogItem } | null;
 interface StockForm {
   id?: string;
   name: string;
-  nameEs: string;
   sku: string;
   categoryId: string;
   unit: InventoryUnit;
   quantity: string;
   minThreshold: string;
+  unitCost: string;
+  parLevel: string;
+  supplier: string;
+  purchaseUnit: string;
+  purchaseToStock: string;
+  usageUnit: string;
   active: boolean;
+}
+
+interface ModifierForm {
+  id: string;
+  name: string;
+  price: string;
 }
 
 interface MenuForm {
   id?: string;
-  modifiers: CatalogItem["modifiers"];
+  modifiers: ModifierForm[];
   name: string;
-  nameEs: string;
   price: string;
   taxable: boolean;
   categoryId: string;
   station: "" | "kitchen" | "bar";
   status: "active" | "inactive";
+  linkStockId: string;
+  linkQty: string;
+  manual86: boolean;
+  recipeLines: { stockItemId: string; qty: string; usageUnit: string }[];
 }
 
 interface AdjustForm {
@@ -116,6 +159,7 @@ interface WasteForm {
   quantity: string;
   unitCost: string;
   reason: string;
+  note: string;
 }
 
 /** Local [month start, next month start) as ISO strings for period totals. */
@@ -153,6 +197,13 @@ export function CatalogScreen() {
   const [valuation, setValuation] = useState<InventoryValuation | null>(null);
   const [countOpen, setCountOpen] = useState(false);
   const [countInputs, setCountInputs] = useState<Record<string, string>>({});
+  const [countQuery, setCountQuery] = useState("");
+  const [receiveOpen, setReceiveOpen] = useState(false);
+  const [receiveVendor, setReceiveVendor] = useState("");
+  const [receiveLines, setReceiveLines] = useState<
+    { key: string; itemId: string; qty: string; cost: string }[]
+  >([]);
+  const [savingReceive, setSavingReceive] = useState(false);
   const [priorCount, setPriorCount] = useState<InventoryCount | null>(null);
   const [savingCount, setSavingCount] = useState(false);
   const [counts, setCounts] = useState<InventoryCount[]>([]);
@@ -162,6 +213,9 @@ export function CatalogScreen() {
   const [stockQuery, setStockQuery] = useState("");
   const [stockCategory, setStockCategory] = useState("all");
   const [stockFilter, setStockFilter] = useState<"all" | StockStatus>("all");
+  const [belowParOnly, setBelowParOnly] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [orderQty, setOrderQty] = useState<Record<string, string>>({});
 
   const [menuQuery, setMenuQuery] = useState("");
   const [menuCategory, setMenuCategory] = useState("all");
@@ -173,7 +227,23 @@ export function CatalogScreen() {
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [menuDialog, setMenuDialog] = useState<MenuDialog>(null);
   const [menuForm, setMenuForm] = useState<MenuForm | null>(null);
+  const [links, setLinks] = useState<Record<string, CatalogStockLink>>({});
+  const [recipes, setRecipes] = useState<Record<string, Recipe>>({});
+  const [managerGate, setManagerGate] = useState<{ run: () => void } | null>(null);
   const [saving, setSaving] = useState(false);
+
+  /** Counts and corrections are manager-only; waste stays open to all roles. */
+  function requireManager(action: () => void) {
+    if (session?.staffRole === "manager") action();
+    else setManagerGate({ run: action });
+  }
+
+  function openAdjust(item: InventoryItem) {
+    requireManager(() => {
+    setAdjustForm({ kind: "add", quantity: "", unitCost: "", vendor: "", expenseCategory: "", reason: ADJUST_REASONS[0], customReason: "", note: "" });
+    setStockDialog({ mode: "adjust", item });
+    });
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -190,6 +260,16 @@ export function CatalogScreen() {
       setCatalog(catalogItems);
       setInventory(stockItems);
       setCategories(categoryList);
+      setLinks(
+        Object.fromEntries(
+          (await pos.listCatalogStockLinks().catch(() => [] as CatalogStockLink[])).map((l) => [l.catalogItemId, l]),
+        ),
+      );
+      setRecipes(
+        Object.fromEntries(
+          (await pos.listRecipes().catch(() => [] as Recipe[])).map((r) => [r.catalogItemId, r]),
+        ),
+      );
       setCounts(await pos.listInventoryCounts(6).catch(() => counts));
       const month = currentMonthBounds();
       const value = await pos
@@ -224,13 +304,12 @@ export function CatalogScreen() {
       if (!id) return "--";
       const found = categories.find((category) => category.id === id);
       if (!found) return id;
-      return locale === "es" && found.nameEs ? found.nameEs : found.name;
+      return found.name;
     },
-    [categories, locale],
+    [categories],
   );
 
-  const localizedItem = (item: CatalogItem) =>
-    locale === "es" && item.nameEs ? item.nameEs : item.name;
+  const localizedItem = (item: CatalogItem) => item.name;
 
   const statusCounts = useMemo(() => {
     const counts = { critical: 0, low: 0, stable: 0 } as Record<StockStatus, number>;
@@ -244,10 +323,10 @@ export function CatalogScreen() {
       .filter((item) => {
         if (stockCategory !== "all" && item.categoryId !== stockCategory) return false;
         if (stockFilter !== "all" && stockStatus(item) !== stockFilter) return false;
+        if (belowParOnly && !(item.parLevel > 0 && item.quantity < item.parLevel)) return false;
         if (!needle) return true;
         return (
           item.name.toLowerCase().includes(needle) ||
-          (item.nameEs ?? "").toLowerCase().includes(needle) ||
           (item.sku ?? "").toLowerCase().includes(needle) ||
           categoryName(item.categoryId).toLowerCase().includes(needle)
         );
@@ -263,7 +342,6 @@ export function CatalogScreen() {
         if (!needle) return true;
         return (
           item.name.toLowerCase().includes(needle) ||
-          (item.nameEs ?? "").toLowerCase().includes(needle) ||
           categoryName(item.categoryId).toLowerCase().includes(needle)
         );
       })
@@ -271,61 +349,90 @@ export function CatalogScreen() {
   }, [catalog, menuQuery, menuCategory, categoryName, locale]);
 
   function openNewStock() {
-    setStockForm({
+    requireManager(() => {
+      setStockForm({
       name: "",
-      nameEs: "",
       sku: "",
       categoryId: "",
       unit: "pcs",
       quantity: "0",
       minThreshold: "0",
+      unitCost: "",
+      parLevel: "0",
+      supplier: "",
+      purchaseUnit: "",
+      purchaseToStock: "",
+      usageUnit: "",
       active: true,
     });
     setStockDialog({ mode: "new" });
+    });
   }
 
   function openEditStock(item: InventoryItem) {
-    setStockForm({
+    requireManager(() => {
+      setStockForm({
       id: item.id,
       name: item.name,
-      nameEs: item.nameEs ?? "",
       sku: item.sku ?? "",
       categoryId: item.categoryId ?? "",
       unit: item.unit,
       quantity: String(item.quantity),
       minThreshold: String(item.minThreshold),
+      unitCost: (item.unitCostCents / 100).toFixed(2),
+      parLevel: String(item.parLevel ?? 0),
+      supplier: item.supplier ?? "",
+      purchaseUnit: item.purchaseUnit ?? "",
+      purchaseToStock: item.purchaseToStock != null ? String(item.purchaseToStock) : "",
+      usageUnit: item.usageUnit ?? "",
       active: item.active,
     });
     setStockDialog({ mode: "edit", item });
+    });
   }
 
   function openNewMenu() {
-    setMenuForm({
+    requireManager(() => {
+      setMenuForm({
       modifiers: [],
       name: "",
-      nameEs: "",
       price: "",
       taxable: true,
       categoryId: "",
       station: "kitchen",
       status: "active",
+      linkStockId: "",
+      linkQty: "1",
+      manual86: false,
+      recipeLines: [],
     });
     setMenuDialog({ mode: "new" });
+    });
   }
 
   function openEditMenu(item: CatalogItem) {
-    setMenuForm({
+    const link = links[item.id];
+    requireManager(() => {
+      setMenuForm({
       id: item.id,
-      modifiers: item.modifiers,
+      modifiers: item.modifiers.map((m) => ({
+        id: m.id,
+        name: m.name,
+        price: m.priceCents > 0 ? (m.priceCents / 100).toFixed(2) : "",
+      })),
       name: item.name,
-      nameEs: item.nameEs ?? "",
       price: (item.priceCents / 100).toFixed(2),
       taxable: item.taxable,
       categoryId: item.categoryId ?? "",
       station: item.station ?? "",
       status: item.status,
+      linkStockId: link?.stockItemId ?? "",
+      linkQty: link ? String(link.qty) : "1",
+      manual86: (item.manual86 ?? item.manual_86) ?? false,
+      recipeLines: (recipes[item.id]?.lines ?? []).map((l) => ({ stockItemId: l.stockItemId, qty: String(l.quantity), usageUnit: l.usageUnit ?? "" })),
     });
     setMenuDialog({ mode: "edit", item });
+    });
   }
 
   async function saveStockForm(event: FormEvent) {
@@ -333,12 +440,29 @@ export function CatalogScreen() {
     if (!stockForm || !stockDialog) return;
     const name = stockForm.name.trim();
     if (!name) {
-      toast.error("Item name is required");
+      toast.error(t("catalog.nameRequired"));
       return;
     }
     const threshold = parseDecimal(stockForm.minThreshold);
     if (threshold === null || threshold < 0) {
-      toast.error("Minimum threshold must be a non-negative number");
+      toast.error(t("catalog.thresholdInvalid"));
+      return;
+    }
+    const unitCostCents = Math.round((parseDecimal(stockForm.unitCost) ?? NaN) * 100);
+    if (!Number.isFinite(unitCostCents) || unitCostCents < 0) {
+      toast.error(t("catalog.costInvalid"));
+      return;
+    }
+    const parLevel = parseDecimal(stockForm.parLevel) ?? NaN;
+    if (!Number.isFinite(parLevel) || parLevel < 0) {
+      toast.error(t("catalog.parInvalid"));
+      return;
+    }
+    const purchaseUnit = stockForm.purchaseUnit || null;
+    const purchaseToStock =
+      stockForm.purchaseToStock.trim() === "" ? null : parseDecimal(stockForm.purchaseToStock);
+    if (purchaseUnit && (purchaseToStock === null || !(purchaseToStock > 0))) {
+      toast.error(t("catalog.conversionInvalid"));
       return;
     }
     const quantity =
@@ -352,17 +476,21 @@ export function CatalogScreen() {
         id: stockForm.id ?? "",
         sku: stockForm.sku.trim() || null,
         name,
-        nameEs: stockForm.nameEs.trim() || null,
         categoryId: stockForm.categoryId || null,
         unit: stockForm.unit,
         quantity,
           minThreshold: threshold,
           active: stockForm.active,
-          unitCostCents: stockDialog.mode === "edit" ? stockDialog.item.unitCostCents : 0,
+          unitCostCents,
+          parLevel,
+          purchaseUnit,
+          purchaseToStock,
+          usageUnit: stockForm.usageUnit || null,
+          supplier: stockForm.supplier.trim() || null,
           createdAt: 0,
           updatedAt: 0,
         });
-      toast.success(stockForm.id ? "Stock item updated" : "Stock item created");
+      toast.success(stockForm.id ? t("catalog.stockUpdated") : t("catalog.stockCreated"));
       setStockDialog(null);
       setStockForm(null);
       await load();
@@ -378,7 +506,7 @@ export function CatalogScreen() {
     if (!adjustForm || stockDialog?.mode !== "adjust") return;
     const quantity = parseDecimal(adjustForm.quantity);
     if (quantity === null || quantity <= 0) {
-      toast.error("Quantity must be greater than zero");
+      toast.error(t("catalog.qtyPositive"));
       return;
     }
     const reason =
@@ -386,7 +514,7 @@ export function CatalogScreen() {
         ? adjustForm.customReason.trim()
         : adjustForm.reason;
     if (!reason) {
-      toast.error("A reason is required");
+      toast.error(t("catalog.reasonRequired"));
       return;
     }
     setSaving(true);
@@ -406,7 +534,7 @@ export function CatalogScreen() {
         expenseCategory:
           adjustForm.kind === "add" ? adjustForm.expenseCategory.trim() || null : null,
       });
-      toast.success("Stock adjusted");
+      toast.success(t("catalog.stockAdjusted"));
       setStockDialog(null);
       setAdjustForm(null);
       await load();
@@ -422,11 +550,11 @@ export function CatalogScreen() {
     if (!wasteForm || stockDialog?.mode !== "waste") return;
     const quantity = parseDecimal(wasteForm.quantity);
     if (quantity === null || quantity <= 0) {
-      toast.error("Quantity must be greater than zero");
+      toast.error(t("catalog.qtyPositive"));
       return;
     }
     if (!wasteForm.reason) {
-      toast.error("A reason is required");
+      toast.error(t("catalog.reasonRequired"));
       return;
     }
     setSaving(true);
@@ -439,11 +567,11 @@ export function CatalogScreen() {
         kind: "waste",
         quantity,
         reason: wasteForm.reason,
-        note: null,
+        note: wasteForm.note.trim() || null,
         staffId: session?.staffId ?? null,
         unitCostCents,
       });
-      toast.success("Waste logged");
+      toast.success(t("catalog.wasteLogged"));
       setStockDialog(null);
       setWasteForm(null);
       await load();
@@ -455,16 +583,19 @@ export function CatalogScreen() {
   }
 
   function openCountDialog() {
+    requireManager(() => {
     const initial: Record<string, string> = {};
     for (const item of inventory) {
       if (item.active) initial[item.id] = String(item.quantity);
     }
     setCountInputs(initial);
+    setCountQuery("");
     pos
       .listInventoryCounts(1)
       .then((rows) => setPriorCount(rows[0] ?? null))
       .catch(() => setPriorCount(null));
     setCountOpen(true);
+    });
   }
 
   const countClosingCents = useMemo(() => {
@@ -502,13 +633,70 @@ export function CatalogScreen() {
         staffId: session.staffId,
         items,
       });
-      toast.success(`Count saved · COGS ${money(c.cogsCents)}`);
+      toast.success(t("catalog.countSaved", { cogs: money(c.cogsCents) }));
       setCountOpen(false);
       await load();
     } catch (err) {
       toast.error(String(err));
     } finally {
       setSavingCount(false);
+    }
+  }
+
+  function openReceiveDialog() {
+    requireManager(() => {
+    setReceiveVendor("");
+    setReceiveLines([{ key: crypto.randomUUID(), itemId: "", qty: "", cost: "" }]);
+    setReceiveOpen(true);
+    });
+  }
+
+  async function saveReceive() {
+    if (!session?.staffId) return;
+    const vendor = receiveVendor.trim();
+    const rows: { item: InventoryItem; stockQty: number; unitCostCents: number }[] = [];
+    for (const line of receiveLines) {
+      if (!line.itemId) continue;
+      const item = inventory.find((i) => i.id === line.itemId);
+      if (!item) continue;
+      try {
+        const computed = receiveLineToStock(
+          { unit: item.unit, purchaseUnit: item.purchaseUnit ?? null, purchaseToStock: item.purchaseToStock ?? null },
+          {
+            purchaseQty: parseDecimal(line.qty) ?? NaN,
+            invoiceCostCents: Math.round((parseDecimal(line.cost) ?? NaN) * 100),
+          },
+        );
+        rows.push({ item, stockQty: computed.stockQty, unitCostCents: computed.unitCostCents });
+      } catch (err) {
+        toast.error(`${item.name}: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
+    }
+    if (rows.length === 0) {
+      toast.error(t("catalog.receiveEmpty"));
+      return;
+    }
+    setSavingReceive(true);
+    try {
+      for (const row of rows) {
+        await pos.adjustStock({
+          itemId: row.item.id,
+          kind: "add",
+          quantity: row.stockQty,
+          reason: "Receiving from Supplier",
+          staffId: session.staffId,
+          unitCostCents: row.unitCostCents,
+          vendor: vendor || null,
+        });
+      }
+      toast.success(t("catalog.received", { count: rows.length }));
+      setReceiveOpen(false);
+      await load();
+    } catch (err) {
+      toast.error(String(err));
+    } finally {
+      setSavingReceive(false);
     }
   }
 
@@ -545,14 +733,14 @@ export function CatalogScreen() {
   async function postCount(count: InventoryCount) {
     const cogs = expenseFor(count, "cogs");
     if (!cogs) {
-      toast.error("Nothing to post (COGS is zero)");
+      toast.error(t("catalog.nothingToPost"));
       return;
     }
     const waste = expenseFor(count, "waste");
     try {
       const res = await pos.postCountExpenses(count.id, cogs, waste);
       nudgeSync();
-      toast.success(`Posted COGS ${res.cogsExpenseId}`);
+      toast.success(t("catalog.postedCogs", { id: res.cogsExpenseId }));
       setCounts(await pos.listInventoryCounts(6).catch(() => counts));
     } catch (err) {
       toast.error(String(err));
@@ -564,28 +752,65 @@ export function CatalogScreen() {
     if (!menuForm) return;
     const name = menuForm.name.trim();
     if (!name) {
-      toast.error("Item name is required");
+      toast.error(t("catalog.nameRequired"));
       return;
     }
     const priceCents = Math.round((parseDecimal(menuForm.price) ?? -1) * 100);
     if (priceCents < 0) {
-      toast.error("Price must be a non-negative number");
+      toast.error(t("catalog.priceInvalid"));
       return;
+    }
+    const modifiers: CatalogModifier[] = [];
+    for (const modifier of menuForm.modifiers) {
+      const modifierName = modifier.name.trim();
+      if (!modifierName) continue;
+      const modifierPrice = Math.round((parseDecimal(modifier.price) ?? 0) * 100);
+      if (modifierPrice < 0) {
+        toast.error(t("catalog.modifierPriceInvalid", { name: modifierName }));
+        return;
+      }
+      modifiers.push({
+        id: modifier.id,
+        name: modifierName,
+        priceCents: modifierPrice,
+        sort: modifiers.length,
+      });
     }
     setSaving(true);
     try {
+      const itemId = menuForm.id ?? `c-${crypto.randomUUID()}`;
       await pos.upsertCatalogItem({
-        id: menuForm.id ?? `c-${crypto.randomUUID()}`,
+        id: itemId,
         name,
-        nameEs: menuForm.nameEs.trim() || undefined,
         priceCents,
         taxable: menuForm.taxable,
         categoryId: menuForm.categoryId || undefined,
         station: menuForm.station || undefined,
         status: menuForm.status,
-        modifiers: menuForm.modifiers,
+        manual86: menuForm.manual86,
+        modifiers,
       });
-      toast.success(menuForm.id ? "Menu item updated" : "Menu item created");
+      const linkQty = parseDecimal(menuForm.linkQty) ?? NaN;
+      if (menuForm.linkStockId && (!Number.isFinite(linkQty) || linkQty <= 0)) {
+        throw new Error(t("catalog.linkQtyInvalid"));
+      }
+      await pos.setCatalogStockLink({
+        catalogItemId: itemId,
+        stockItemId: menuForm.linkStockId || null,
+        qty: menuForm.linkStockId ? linkQty : null,
+      });
+      const recipeLines = menuForm.recipeLines
+        .filter((r) => r.stockItemId)
+        .map((r) => ({
+          stockItemId: r.stockItemId,
+          quantity: parseDecimal(r.qty) ?? NaN,
+          usageUnit: r.usageUnit || null,
+        }));
+      for (const rl of recipeLines) {
+        if (!Number.isFinite(rl.quantity) || rl.quantity <= 0) throw new Error(t("catalog.recipeQtyInvalid"));
+      }
+      await pos.setRecipe(itemId, recipeLines);
+      toast.success(menuForm.id ? t("catalog.menuUpdated") : t("catalog.menuCreated"));
       setMenuDialog(null);
       setMenuForm(null);
       await load();
@@ -606,8 +831,19 @@ export function CatalogScreen() {
     }
   }
 
+  async function toggleManual86(item: CatalogItem) {
+    const next = !((item as unknown as { manual86?: boolean; manual_86?: boolean }).manual86 ?? (item as unknown as { manual_86?: boolean }).manual_86 ?? false);
+    try {
+      await pos.setManual86(item.id, next);
+      await load();
+      toast.success(next ? t("catalog.marked86") : t("catalog.unmarked86"));
+    } catch (err) {
+      toast.error(String(err));
+    }
+  }
+
   const currentName = session?.staffName || session?.companyName || "RDZ POS";
-  const roleLabel = session?.staffRole === "manager" ? "Manager" : "Cashier";
+  const roleLabel = session?.staffRole === "manager" ? t("staff.manager") : t("staff.cashier");
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -616,7 +852,7 @@ export function CatalogScreen() {
           <Search className="absolute left-3 w-4 h-4 text-gray-400" />
           <Input
             type="search"
-            placeholder={activeTab === "stock" ? "Search stock..." : "Search menu items..."}
+            placeholder={activeTab === "stock" ? t("catalog.searchStock") : t("catalog.searchMenu")}
             value={activeTab === "stock" ? stockQuery : menuQuery}
             onChange={(event) =>
               activeTab === "stock"
@@ -630,7 +866,7 @@ export function CatalogScreen() {
         <div className="flex items-center gap-4 ml-4">
           <Button
             variant="ghost"
-            title="Refresh"
+            title={t("common.refresh")}
             onClick={() => void load()}
             className="p-2 hover:bg-gray-100 rounded-full"
           >
@@ -653,9 +889,9 @@ export function CatalogScreen() {
         <div className="flex gap-2">
           {(
             [
-              { id: "stock", label: "Stock" },
-              { id: "menu", label: "Menu Items" },
-            ] as { id: InventoryTab; label: string }[]
+              { id: "stock", label: "catalog.tabStock" },
+              { id: "menu", label: "catalog.tabMenu" },
+            ] as { id: InventoryTab; label: DictKey }[]
           ).map(({ id, label }) => (
             <Button
               key={id}
@@ -667,7 +903,7 @@ export function CatalogScreen() {
                   : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
               }`}
             >
-              {label}
+              {t(label)}
             </Button>
           ))}
         </div>
@@ -677,7 +913,7 @@ export function CatalogScreen() {
           className="bg-orange-500 hover:bg-orange-600 text-white px-3 py-2 rounded-lg text-sm font-bold flex items-center gap-2 shadow-md shrink-0"
         >
           <Plus className="w-4 h-4" />
-          {activeTab === "stock" ? "New Stock Item" : "New Menu Item"}
+          {activeTab === "stock" ? t("catalog.newStockItem") : t("catalog.newMenuItem")}
         </Button>
       </div>
 
@@ -685,17 +921,39 @@ export function CatalogScreen() {
         {activeTab === "stock" ? (
           <>
             <div className="flex justify-between items-center mb-4 flex-wrap gap-3">
-              <h1 className="text-xl font-bold text-gray-900">Stock</h1>
+              <h1 className="text-xl font-bold text-gray-900">{t("catalog.tabStock")}</h1>
               <div className="flex items-center gap-2">
                 <span className="px-3 py-1 rounded-full bg-orange-50 text-orange-600 text-xs font-semibold border border-orange-100 shadow-sm">
-                  {inventory.filter((item) => item.active).length} stocked items
+                  {t("catalog.stockedItems", { count: inventory.filter((item) => item.active).length })}
                 </span>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const groups = buildOrderList(inventory);
+                    const initial: Record<string, string> = {};
+                    for (const g of groups) for (const l of g.lines) initial[l.itemId] = String(l.suggested);
+                    setOrderQty(initial);
+                    setOrderOpen(true);
+                  }}
+                  className="h-auto px-3 py-1.5 rounded-full text-xs font-bold border-gray-200 text-gray-700 hover:bg-gray-50 flex items-center gap-1"
+                >
+                  <ClipboardList className="w-3.5 h-3.5" />
+                  {t("catalog.orderList")} ({belowParCount(inventory)})
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={openReceiveDialog}
+                  className="h-auto px-3 py-1.5 rounded-full text-xs font-bold border-gray-200 text-gray-700 hover:bg-gray-50 flex items-center gap-1"
+                >
+                  <Truck className="w-3.5 h-3.5" />
+                  {t("catalog.receive")}
+                </Button>
                 <Button
                   variant="outline"
                   onClick={openCountDialog}
                   className="h-auto px-3 py-1.5 rounded-full text-xs font-bold border-gray-200 text-gray-700 hover:bg-gray-50"
                 >
-                  Stock Count
+                  {t("catalog.stockCount")}
                 </Button>
               </div>
             </div>
@@ -706,7 +964,7 @@ export function CatalogScreen() {
                   {money(valuation?.inventoryValueCents ?? 0)}
                 </div>
                 <div className="text-[10px] uppercase tracking-wider text-gray-400 font-bold">
-                  Inventory value
+                  {t("catalog.inventoryValue")}
                 </div>
               </div>
               <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
@@ -714,7 +972,7 @@ export function CatalogScreen() {
                   {money(valuation?.purchasesValueCents ?? 0)}
                 </div>
                 <div className="text-[10px] uppercase tracking-wider text-gray-400 font-bold">
-                  Purchased (month)
+                  {t("catalog.purchasedMonth")}
                 </div>
               </div>
               <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
@@ -722,7 +980,7 @@ export function CatalogScreen() {
                   {money(valuation?.wasteValueCents ?? 0)}
                 </div>
                 <div className="text-[10px] uppercase tracking-wider text-gray-400 font-bold">
-                  Waste (month)
+                  {t("catalog.wasteMonth")}
                 </div>
               </div>
             </div>
@@ -730,7 +988,7 @@ export function CatalogScreen() {
             {counts.length > 0 ? (
               <div className="mb-4 rounded-xl border border-gray-100 bg-white p-4">
                 <h3 className="text-sm font-bold text-gray-900 mb-2">
-                  Inventory counts
+                  {t("catalog.inventoryCounts")}
                 </h3>
                 <ul className="divide-y divide-gray-100">
                   {counts.map((count) => (
@@ -743,13 +1001,15 @@ export function CatalogScreen() {
                           {count.periodEnd.slice(0, 10)}
                         </div>
                         <div className="text-xs text-gray-400">
-                          COGS {money(count.cogsCents)} · closing{" "}
-                          {money(count.closingValueCents)}
+                          {t("catalog.cogsLine", {
+                            cogs: money(count.cogsCents),
+                            closing: money(count.closingValueCents),
+                          })}
                         </div>
                       </div>
                       {count.expenseId ? (
                         <span className="shrink-0 rounded-full bg-green-50 border border-green-200 text-green-700 text-[10px] font-bold px-2 py-1 uppercase">
-                          Posted
+                          {t("catalog.posted")}
                         </span>
                       ) : (
                         <Button
@@ -757,7 +1017,7 @@ export function CatalogScreen() {
                           onClick={() => void postCount(count)}
                           className="h-auto px-3 py-1.5 rounded-lg text-xs font-bold text-orange-600 border-orange-200 hover:bg-orange-50"
                         >
-                          Post COGS to Easy2Bill
+                          {t("catalog.postCogs")}
                         </Button>
                       )}
                     </li>
@@ -777,7 +1037,7 @@ export function CatalogScreen() {
                       : "px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition"
                   }
                 >
-                  All Items
+                  {t("catalog.all")}
                 </Button>
                 {categories.map((category) => (
                   <Button
@@ -789,7 +1049,7 @@ export function CatalogScreen() {
                         : "px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition"
                     }
                   >
-                    {locale === "es" && category.nameEs ? category.nameEs : category.name}
+                    {category.name}
                   </Button>
                 ))}
               </div>
@@ -797,12 +1057,12 @@ export function CatalogScreen() {
               <div className="flex gap-2 flex-wrap ml-auto">
                 {(
                   [
-                    { id: "all", label: `All (${inventory.length})` },
-                    { id: "critical", label: `Critical (${statusCounts.critical})` },
-                    { id: "low", label: `Low Stock (${statusCounts.low})` },
-                    { id: "stable", label: `Stable (${statusCounts.stable})` },
-                  ] as { id: "all" | StockStatus; label: string }[]
-                ).map(({ id, label }) => (
+                    { id: "all", label: "catalog.all", count: inventory.length },
+                    { id: "critical", label: "catalog.critical", count: statusCounts.critical },
+                    { id: "low", label: "catalog.lowStock", count: statusCounts.low },
+                    { id: "stable", label: "catalog.stable", count: statusCounts.stable },
+                  ] as { id: "all" | StockStatus; label: DictKey; count: number }[]
+                ).map(({ id, label, count }) => (
                   <Button
                     key={id}
                     onClick={() => setStockFilter(id)}
@@ -812,9 +1072,19 @@ export function CatalogScreen() {
                         : "px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition"
                     }
                   >
-                    {label}
+                    {t(label)} ({count})
                   </Button>
                 ))}
+                <Button
+                  onClick={() => setBelowParOnly(!belowParOnly)}
+                  className={
+                    belowParOnly
+                      ? "px-3 py-1.5 rounded-full bg-orange-500 text-white text-xs font-bold shadow-sm"
+                      : "px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition"
+                  }
+                >
+                  {t("catalog.belowPar")} ({belowParCount(inventory)})
+                </Button>
               </div>
             </div>
 
@@ -823,13 +1093,14 @@ export function CatalogScreen() {
                 <table className="w-full min-w-[900px] border-collapse text-left">
                   <thead>
                     <tr className="bg-gray-50 text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200">
-                      <th className="text-left py-3 pl-4 pr-4 whitespace-nowrap">Item</th>
-                      <th className="text-left py-3 px-4 whitespace-nowrap">Category</th>
-                      <th className="text-right py-3 px-4 whitespace-nowrap">Quantity</th>
-                      <th className="text-center py-3 px-4 whitespace-nowrap">Unit</th>
-                      <th className="text-right py-3 px-4 whitespace-nowrap">Min</th>
-                      <th className="text-right py-3 px-4 whitespace-nowrap">Status</th>
-                      <th className="text-right py-3 pl-4 pr-4 whitespace-nowrap">Actions</th>
+                      <th className="text-left py-3 pl-4 pr-4 whitespace-nowrap">{t("catalog.thItem")}</th>
+                      <th className="text-left py-3 px-4 whitespace-nowrap">{t("catalog.thCategory")}</th>
+                      <th className="text-right py-3 px-4 whitespace-nowrap">{t("catalog.thQuantity")}</th>
+                      <th className="text-center py-3 px-4 whitespace-nowrap">{t("catalog.thUnit")}</th>
+                      <th className="text-right py-3 px-4 whitespace-nowrap">{t("catalog.thMin")}</th>
+                      <th className="text-right py-3 px-4 whitespace-nowrap">{t("catalog.costCol")}</th>
+                      <th className="text-right py-3 px-4 whitespace-nowrap">{t("catalog.thStatus")}</th>
+                      <th className="text-right py-3 pl-4 pr-4 whitespace-nowrap">{t("catalog.thActions")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 text-sm">
@@ -862,7 +1133,7 @@ export function CatalogScreen() {
                             {formatQuantity(item.quantity, locale)}
                             {item.quantity < 0 ? (
                               <span className="ml-2 text-[10px] font-bold uppercase text-red-500">
-                                negative
+                                {t("catalog.negative")}
                               </span>
                             ) : null}
                           </td>
@@ -871,18 +1142,24 @@ export function CatalogScreen() {
                             {formatQuantity(item.minThreshold, locale)}
                           </td>
                           <td className="text-right py-3 px-4">
+                            <div className="font-medium text-gray-800">{money(item.unitCostCents)}</div>
+                            <div className="text-[11px] text-gray-400">
+                              {money(Math.round(item.quantity * item.unitCostCents))}
+                            </div>
+                          </td>
+                          <td className="text-right py-3 px-4">
                             <span className={statusChipClasses(item.active)}>
-                              {item.active ? "Active" : "Inactive"}
+                              {item.active ? t("catalog.active") : t("catalog.inactive")}
                             </span>
                             <span className={`ml-2 ${stockStatusClasses(status)}`}>
-                              {STOCK_STATUS_LABEL[status]}
+                              {t(STATUS_KEY[status])}
                             </span>
                           </td>
                           <td className="text-right py-3 pl-4 pr-4">
                             <div className="flex items-center justify-end gap-1">
                               <Button
                                 variant="ghost"
-                                title="View"
+                                title={t("catalog.view")}
                                 onClick={() => setStockDialog({ mode: "view", item })}
                                 className="p-1.5 hover:bg-gray-100 rounded text-gray-600 transition"
                               >
@@ -890,20 +1167,17 @@ export function CatalogScreen() {
                               </Button>
                               <Button
                                 variant="ghost"
-                                title="Adjust Stock"
-                                onClick={() => {
-                                  setAdjustForm({ kind: "add", quantity: "", unitCost: "", vendor: "", expenseCategory: "", reason: ADJUST_REASONS[0], customReason: "", note: "" });
-                                  setStockDialog({ mode: "adjust", item });
-                                }}
+                                title={t("catalog.adjustStock")}
+                                onClick={() => openAdjust(item)}
                                 className="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition"
                               >
                                 <PackagePlus className="w-4 h-4" />
                               </Button>
                               <Button
                                 variant="ghost"
-                                title="Log Waste"
+                                title={t("catalog.logWaste")}
                                 onClick={() => {
-                                  setWasteForm({ quantity: "", unitCost: "", reason: WASTE_REASONS[0] });
+                                  setWasteForm({ quantity: "", unitCost: "", reason: WASTE_REASONS[0], note: "" });
                                   setStockDialog({ mode: "waste", item });
                                 }}
                                 className="p-1.5 hover:bg-red-100 rounded text-gray-600 hover:text-red-600 transition"
@@ -912,7 +1186,7 @@ export function CatalogScreen() {
                               </Button>
                               <Button
                                 variant="ghost"
-                                title="Edit"
+                                title={t("staff.edit")}
                                 onClick={() => openEditStock(item)}
                                 className="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition"
                               >
@@ -926,7 +1200,7 @@ export function CatalogScreen() {
                     {visibleStock.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="py-10 text-center text-sm text-gray-400">
-                          {loading ? "Loading stock." : "No stock items match this view."}
+                          {loading ? t("catalog.loadingStock") : t("catalog.noStockMatch")}
                         </td>
                       </tr>
                     ) : null}
@@ -938,9 +1212,9 @@ export function CatalogScreen() {
         ) : (
           <>
             <div className="flex justify-between items-center mb-4">
-              <h1 className="text-xl font-bold text-gray-900">Menu Items</h1>
+              <h1 className="text-xl font-bold text-gray-900">{t("catalog.tabMenu")}</h1>
               <span className="px-3 py-1 rounded-full bg-orange-50 text-orange-600 text-xs font-semibold border border-orange-100 shadow-sm">
-                {catalog.filter((item) => item.status === "active").length} sellable items
+                {t("catalog.sellableItems", { count: catalog.filter((item) => item.status === "active").length })}
               </span>
             </div>
 
@@ -953,7 +1227,7 @@ export function CatalogScreen() {
                     : "px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition"
                 }
               >
-                All Items
+                {t("catalog.all")}
               </Button>
               {categories.map((category) => (
                 <Button
@@ -965,7 +1239,7 @@ export function CatalogScreen() {
                       : "px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition"
                   }
                 >
-                  {locale === "es" && category.nameEs ? category.nameEs : category.name}
+                  {category.name}
                 </Button>
               ))}
             </div>
@@ -975,13 +1249,13 @@ export function CatalogScreen() {
                 <table className="w-full min-w-[820px] border-collapse text-left">
                   <thead>
                     <tr className="bg-gray-50 text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200">
-                      <th className="text-left py-3 pl-4 pr-4 whitespace-nowrap">Item</th>
-                      <th className="text-right py-3 px-4 whitespace-nowrap">Price</th>
-                      <th className="text-left py-3 px-4 whitespace-nowrap">Category</th>
-                      <th className="text-center py-3 px-4 whitespace-nowrap">Station</th>
-                      <th className="text-center py-3 px-4 whitespace-nowrap">Taxable</th>
-                      <th className="text-right py-3 px-4 whitespace-nowrap">Status</th>
-                      <th className="text-right py-3 pl-4 pr-4 whitespace-nowrap">Actions</th>
+                      <th className="text-left py-3 pl-4 pr-4 whitespace-nowrap">{t("catalog.thItem")}</th>
+                      <th className="text-right py-3 px-4 whitespace-nowrap">{t("catalog.thPrice")}</th>
+                      <th className="text-left py-3 px-4 whitespace-nowrap">{t("catalog.thCategory")}</th>
+                      <th className="text-center py-3 px-4 whitespace-nowrap">{t("catalog.thStation")}</th>
+                      <th className="text-center py-3 px-4 whitespace-nowrap">{t("catalog.thTaxable")}</th>
+                      <th className="text-right py-3 px-4 whitespace-nowrap">{t("catalog.thStatus")}</th>
+                      <th className="text-right py-3 pl-4 pr-4 whitespace-nowrap">{t("catalog.thActions")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 text-sm">
@@ -999,7 +1273,7 @@ export function CatalogScreen() {
                           <div className="font-bold text-gray-900">{localizedItem(item)}</div>
                           {item.modifiers.length > 0 ? (
                             <div className="text-xs text-gray-400 mt-0.5">
-                              {item.modifiers.length} modifier(s)
+                              {t("catalog.modifierCount", { count: item.modifiers.length })}
                             </div>
                           ) : null}
                         </td>
@@ -1013,18 +1287,18 @@ export function CatalogScreen() {
                           {item.station ?? "--"}
                         </td>
                         <td className="text-center py-3 px-4 text-gray-500">
-                          {item.taxable ? "Yes" : "No"}
+                          {item.taxable ? t("catalog.yes") : t("catalog.no")}
                         </td>
                         <td className="text-right py-3 px-4">
                           <span className={statusChipClasses(item.status === "active")}>
-                            {item.status === "active" ? "Active" : "Inactive"}
+                            {item.status === "active" ? t("catalog.active") : t("catalog.inactive")}
                           </span>
                         </td>
                         <td className="text-right py-3 pl-4 pr-4">
                           <div className="flex items-center justify-end gap-1">
                             <Button
                               variant="ghost"
-                              title="Edit"
+                              title={t("staff.edit")}
                               onClick={() => openEditMenu(item)}
                               className="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition"
                             >
@@ -1032,11 +1306,19 @@ export function CatalogScreen() {
                             </Button>
                             <Button
                               variant="ghost"
-                              title={item.status === "active" ? "Deactivate" : "Activate"}
+                              title={item.status === "active" ? t("catalog.deactivate") : t("catalog.activate")}
                               onClick={() => void toggleMenuStatus(item)}
                               className="p-1.5 hover:bg-red-100 rounded text-gray-600 hover:text-red-600 transition"
                             >
                               <Power className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              title={t("catalog.toggle86")}
+                              onClick={() => void toggleManual86(item)}
+                              className={`p-1.5 rounded transition ${((item as unknown as { manual86?: boolean }).manual86 ?? (item as unknown as { manual_86?: boolean }).manual_86) ? "bg-amber-100 text-amber-700" : "hover:bg-amber-50 text-gray-600 hover:text-amber-600"}`}
+                            >
+                              86
                             </Button>
                           </div>
                         </td>
@@ -1045,7 +1327,7 @@ export function CatalogScreen() {
                     {visibleMenu.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="py-10 text-center text-sm text-gray-400">
-                          {loading ? "Loading menu." : t("register.catalogEmpty")}
+                          {loading ? t("catalog.loadingMenu") : t("register.catalogEmpty")}
                         </td>
                       </tr>
                     ) : null}
@@ -1070,36 +1352,24 @@ export function CatalogScreen() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>
-              {stockForm?.id ? "Edit Stock Item" : "New Stock Item"}
+              {stockForm?.id ? t("catalog.editStockItem") : t("catalog.newStockItem")}
             </DialogTitle>
             <DialogDescription>
-              Raw goods tracked separately from sellable menu items. Quantity
-              changes go through Adjust Stock or Log Waste.
+              {t("catalog.stockDesc")}
             </DialogDescription>
           </DialogHeader>
           {stockForm ? (
             <form onSubmit={(event) => void saveStockForm(event)} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={LABEL_CLASS}>Name</label>
+                  <label className={LABEL_CLASS}>{t("settings.name")}</label>
                   <input
                     autoFocus
                     type="text"
                     value={stockForm.name}
                     onChange={(event) => setStockForm({ ...stockForm, name: event.target.value })}
                     className={FIELD_CLASS}
-                    placeholder="e.g. Fresh Hass Avocados"
-                  />
-                </div>
-                <div>
-                  <label className={LABEL_CLASS}>Spanish name (optional)</label>
-                  <input
-                    type="text"
-                    value={stockForm.nameEs}
-                    onChange={(event) =>
-                      setStockForm({ ...stockForm, nameEs: event.target.value })
-                    }
-                    className={FIELD_CLASS}
+                    placeholder={t("catalog.namePlaceholder")}
                   />
                 </div>
                 <div>
@@ -1109,11 +1379,11 @@ export function CatalogScreen() {
                     value={stockForm.sku}
                     onChange={(event) => setStockForm({ ...stockForm, sku: event.target.value })}
                     className={FIELD_CLASS}
-                    placeholder="e.g. AVOC-001"
+                    placeholder={t("catalog.skuPlaceholder")}
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Category</label>
+                  <label className={LABEL_CLASS}>{t("catalog.category")}</label>
                   <select
                     value={stockForm.categoryId}
                     onChange={(event) =>
@@ -1121,7 +1391,7 @@ export function CatalogScreen() {
                     }
                     className={FIELD_CLASS}
                   >
-                    <option value="">No category</option>
+                    <option value="">{t("catalog.noCategory")}</option>
                     {categories.map((category) => (
                       <option key={category.id} value={category.id}>
                         {category.name}
@@ -1130,7 +1400,7 @@ export function CatalogScreen() {
                   </select>
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Unit</label>
+                  <label className={LABEL_CLASS}>{t("catalog.unit")}</label>
                   <select
                     value={stockForm.unit}
                     onChange={(event) =>
@@ -1147,7 +1417,7 @@ export function CatalogScreen() {
                 </div>
                 <div>
                   <label className={LABEL_CLASS}>
-                    {stockForm.id ? "Quantity (use Adjust Stock)" : "Initial Quantity"}
+                    {stockForm.id ? t("catalog.quantityAdjustOnly") : t("catalog.initialQuantity")}
                   </label>
                   <input
                     type="number"
@@ -1161,7 +1431,7 @@ export function CatalogScreen() {
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Minimum Threshold</label>
+                  <label className={LABEL_CLASS}>{t("catalog.minThreshold")}</label>
                   <input
                     type="number"
                     step="any"
@@ -1173,6 +1443,95 @@ export function CatalogScreen() {
                     className={FIELD_CLASS}
                   />
                 </div>
+                <div>
+                  <label className={LABEL_CLASS}>{t("catalog.unitCost")}</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={stockForm.unitCost}
+                    onChange={(event) =>
+                      setStockForm({ ...stockForm, unitCost: event.target.value })
+                    }
+                    className={FIELD_CLASS}
+                    placeholder={t("catalog.unitCostPh")}
+                  />
+                </div>
+                <div>
+                  <label className={LABEL_CLASS}>{t("catalog.parLevel")}</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={stockForm.parLevel}
+                    onChange={(event) =>
+                      setStockForm({ ...stockForm, parLevel: event.target.value })
+                    }
+                    className={FIELD_CLASS}
+                    placeholder={t("catalog.parPlaceholder")}
+                  />
+                </div>
+                <div>
+                  <label className={LABEL_CLASS}>{t("catalog.supplier")}</label>
+                  <input
+                    type="text"
+                    value={stockForm.supplier}
+                    onChange={(event) =>
+                      setStockForm({ ...stockForm, supplier: event.target.value })
+                    }
+                    className={FIELD_CLASS}
+                    placeholder={t("catalog.supplierPlaceholder")}
+                  />
+                </div>
+                <div>
+                  <label className={LABEL_CLASS}>{t("catalog.purchaseUnit")}</label>
+                  <select
+                    value={stockForm.purchaseUnit}
+                    onChange={(event) =>
+                      setStockForm({ ...stockForm, purchaseUnit: event.target.value })
+                    }
+                    className={FIELD_CLASS}
+                  >
+                    <option value="">{t("catalog.noneUnit")}</option>
+                    {INVENTORY_UNITS.map((unit) => (
+                      <option key={unit} value={unit}>
+                        {unit}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={LABEL_CLASS}>{t("catalog.purchaseToStock")}</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={stockForm.purchaseToStock}
+                    disabled={!stockForm.purchaseUnit}
+                    onChange={(event) =>
+                      setStockForm({ ...stockForm, purchaseToStock: event.target.value })
+                    }
+                    className={stockForm.purchaseUnit ? FIELD_CLASS : DISABLED_FIELD_CLASS}
+                    placeholder={t("catalog.purchaseToStockPh")}
+                  />
+                </div>
+                <div>
+                  <label className={LABEL_CLASS}>{t("catalog.usageUnit")}</label>
+                  <select
+                    value={stockForm.usageUnit}
+                    onChange={(event) =>
+                      setStockForm({ ...stockForm, usageUnit: event.target.value })
+                    }
+                    className={FIELD_CLASS}
+                  >
+                    <option value="">{t("catalog.noneUnit")}</option>
+                    {INVENTORY_UNITS.map((unit) => (
+                      <option key={unit} value={unit}>
+                        {unit}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <label className="flex items-center gap-2 text-sm text-gray-700">
                 <input
@@ -1181,7 +1540,7 @@ export function CatalogScreen() {
                   onChange={(event) => setStockForm({ ...stockForm, active: event.target.checked })}
                   className="h-4 w-4 rounded accent-orange-500"
                 />
-                Active
+                {t("catalog.active")}
               </label>
               <DialogFooter>
                 <Button
@@ -1193,10 +1552,10 @@ export function CatalogScreen() {
                     setStockForm(null);
                   }}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
                 <Button type="submit" disabled={saving}>
-                  {saving ? "Saving." : "Save Item"}
+                  {saving ? t("settings.saving") : t("catalog.saveItem")}
                 </Button>
               </DialogFooter>
             </form>
@@ -1216,11 +1575,14 @@ export function CatalogScreen() {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Adjust Stock</DialogTitle>
+            <DialogTitle>{t("catalog.adjustStock")}</DialogTitle>
             {stockDialog?.mode === "adjust" ? (
               <DialogDescription>
-                {stockDialog.item.name} — current {stockDialog.item.quantity}{" "}
-                {stockDialog.item.unit}
+                {t("catalog.currentOf", {
+                  name: stockDialog.item.name,
+                  quantity: stockDialog.item.quantity,
+                  unit: stockDialog.item.unit,
+                })}
               </DialogDescription>
             ) : null}
           </DialogHeader>
@@ -1228,7 +1590,7 @@ export function CatalogScreen() {
             <form onSubmit={(event) => void saveAdjust(event)} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={LABEL_CLASS}>Adjustment Type</label>
+                  <label className={LABEL_CLASS}>{t("catalog.adjustmentType")}</label>
                   <select
                     value={adjustForm.kind}
                     onChange={(event) =>
@@ -1239,12 +1601,12 @@ export function CatalogScreen() {
                     }
                     className={FIELD_CLASS}
                   >
-                    <option value="add">Add Stock (In)</option>
-                    <option value="remove">Remove Stock (Out)</option>
+                    <option value="add">{t("catalog.addStockIn")}</option>
+                    <option value="remove">{t("catalog.removeStockOut")}</option>
                   </select>
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Quantity ({stockDialog.item.unit})</label>
+                  <label className={LABEL_CLASS}>{t("catalog.quantityUnit", { unit: stockDialog.item.unit })}</label>
                   <input
                     autoFocus
                     type="number"
@@ -1255,14 +1617,14 @@ export function CatalogScreen() {
                       setAdjustForm({ ...adjustForm, quantity: event.target.value })
                     }
                     className={FIELD_CLASS}
-                    placeholder="e.g. 2 or 0.5"
+                    placeholder={t("catalog.qtyPlaceholder")}
                   />
                 </div>
               </div>
               {adjustForm.kind === "add" ? (
                 <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label className={LABEL_CLASS}>Unit cost ($)</label>
+                    <label className={LABEL_CLASS}>{t("catalog.unitCost")}</label>
                     <input
                       type="number"
                       step="0.01"
@@ -1276,7 +1638,7 @@ export function CatalogScreen() {
                     />
                   </div>
                   <div>
-                    <label className={LABEL_CLASS}>Vendor</label>
+                    <label className={LABEL_CLASS}>{t("catalog.vendor")}</label>
                     <input
                       type="text"
                       value={adjustForm.vendor}
@@ -1284,11 +1646,11 @@ export function CatalogScreen() {
                         setAdjustForm({ ...adjustForm, vendor: event.target.value })
                       }
                       className={FIELD_CLASS}
-                      placeholder="e.g. Sysco PR"
+                      placeholder={t("catalog.vendorPlaceholder")}
                     />
                   </div>
                   <div>
-                    <label className={LABEL_CLASS}>Cost category</label>
+                    <label className={LABEL_CLASS}>{t("catalog.costCategory")}</label>
                     <input
                       type="text"
                       value={adjustForm.expenseCategory}
@@ -1296,13 +1658,13 @@ export function CatalogScreen() {
                         setAdjustForm({ ...adjustForm, expenseCategory: event.target.value })
                       }
                       className={FIELD_CLASS}
-                      placeholder="Cost of Goods Sold"
+                      placeholder={t("catalog.costCategoryPlaceholder")}
                     />
                   </div>
                 </div>
               ) : null}
               <div>
-                <label className={LABEL_CLASS}>Reason</label>
+                <label className={LABEL_CLASS}>{t("catalog.reason")}</label>
                 <select
                   value={adjustForm.reason}
                   onChange={(event) =>
@@ -1312,15 +1674,15 @@ export function CatalogScreen() {
                 >
                   {ADJUST_REASONS.map((reason) => (
                     <option key={reason} value={reason}>
-                      {reason}
+                      {t(REASON_LABEL[reason] ?? "catalog.reasonOther")}
                     </option>
                   ))}
-                  <option value="Other">Other (specify below)</option>
+                  <option value="Other">{t("catalog.otherSpecify")}</option>
                 </select>
                 {adjustForm.reason === "Other" ? (
                   <input
                     type="text"
-                    placeholder="Describe the reason"
+                    placeholder={t("catalog.describeReason")}
                     value={adjustForm.customReason}
                     onChange={(event) =>
                       setAdjustForm({ ...adjustForm, customReason: event.target.value })
@@ -1330,7 +1692,7 @@ export function CatalogScreen() {
                 ) : null}
               </div>
               <div>
-                <label className={LABEL_CLASS}>Notes (optional)</label>
+                <label className={LABEL_CLASS}>{t("tabs.notesOptional")}</label>
                 <textarea
                   rows={2}
                   value={adjustForm.note}
@@ -1350,10 +1712,10 @@ export function CatalogScreen() {
                     setAdjustForm(null);
                   }}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
                 <Button type="submit" disabled={saving}>
-                  {saving ? "Saving." : "Save Adjustment"}
+                  {saving ? t("settings.saving") : t("catalog.saveAdjustment")}
                 </Button>
               </DialogFooter>
             </form>
@@ -1373,18 +1735,21 @@ export function CatalogScreen() {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Log Waste</DialogTitle>
+            <DialogTitle>{t("catalog.logWaste")}</DialogTitle>
             {stockDialog?.mode === "waste" ? (
               <DialogDescription>
-                {stockDialog.item.name} — current {stockDialog.item.quantity}{" "}
-                {stockDialog.item.unit}
+                {t("catalog.currentOf", {
+                  name: stockDialog.item.name,
+                  quantity: stockDialog.item.quantity,
+                  unit: stockDialog.item.unit,
+                })}
               </DialogDescription>
             ) : null}
           </DialogHeader>
           {wasteForm && stockDialog?.mode === "waste" ? (
             <form onSubmit={(event) => void saveWaste(event)} className="space-y-4">
               <div>
-                <label className={LABEL_CLASS}>Quantity ({stockDialog.item.unit})</label>
+                <label className={LABEL_CLASS}>{t("catalog.quantityUnit", { unit: stockDialog.item.unit })}</label>
                 <input
                   autoFocus
                   type="number"
@@ -1393,11 +1758,11 @@ export function CatalogScreen() {
                   value={wasteForm.quantity}
                   onChange={(event) => setWasteForm({ ...wasteForm, quantity: event.target.value })}
                   className={FIELD_CLASS}
-                  placeholder="e.g. 2 pcs or 0.5 kg"
+                  placeholder={t("catalog.wasteQtyPlaceholder")}
                 />
               </div>
               <div>
-                <label className={LABEL_CLASS}>Unit cost at loss ($)</label>
+                <label className={LABEL_CLASS}>{t("catalog.unitCostLoss")}</label>
                 <input
                   type="number"
                   step="0.01"
@@ -1405,11 +1770,11 @@ export function CatalogScreen() {
                   value={wasteForm.unitCost}
                   onChange={(event) => setWasteForm({ ...wasteForm, unitCost: event.target.value })}
                   className={FIELD_CLASS}
-                  placeholder="0.00 (optional)"
+                  placeholder={t("catalog.unitCostOptional")}
                 />
               </div>
               <div>
-                <label className={LABEL_CLASS}>Reason</label>
+                <label className={LABEL_CLASS}>{t("catalog.reason")}</label>
                 <select
                   value={wasteForm.reason}
                   onChange={(event) => setWasteForm({ ...wasteForm, reason: event.target.value })}
@@ -1417,10 +1782,20 @@ export function CatalogScreen() {
                 >
                   {WASTE_REASONS.map((reason) => (
                     <option key={reason} value={reason}>
-                      {reason}
+                      {t(REASON_LABEL[reason] ?? "catalog.reasonOther")}
                     </option>
                   ))}
                 </select>
+              </div>
+              <div>
+                <label className={LABEL_CLASS}>{t("catalog.noteOptional")}</label>
+                <input
+                  type="text"
+                  value={wasteForm.note}
+                  onChange={(event) => setWasteForm({ ...wasteForm, note: event.target.value })}
+                  className={FIELD_CLASS}
+                  placeholder={t("catalog.notePlaceholder")}
+                />
               </div>
               <DialogFooter>
                 <Button
@@ -1432,14 +1807,14 @@ export function CatalogScreen() {
                     setWasteForm(null);
                   }}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
                 <Button
                   type="submit"
                   disabled={saving}
                   className="bg-red-600 hover:bg-red-700 text-white"
                 >
-                  {saving ? "Saving." : "Log Waste"}
+                  {saving ? t("settings.saving") : t("catalog.logWaste")}
                 </Button>
               </DialogFooter>
             </form>
@@ -1457,7 +1832,7 @@ export function CatalogScreen() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{stockDialog?.mode === "view" ? stockDialog.item.name : ""}</DialogTitle>
-            <DialogDescription>Stock detail and recent movements.</DialogDescription>
+            <DialogDescription>{t("catalog.stockDetail")}</DialogDescription>
           </DialogHeader>
           {stockDialog?.mode === "view" ? (
             <div className="space-y-4">
@@ -1467,11 +1842,11 @@ export function CatalogScreen() {
                   <p className="text-gray-700">{stockDialog.item.sku ?? "--"}</p>
                 </div>
                 <div>
-                  <span className={LABEL_CLASS}>Category</span>
+                  <span className={LABEL_CLASS}>{t("catalog.category")}</span>
                   <p className="text-gray-700">{categoryName(stockDialog.item.categoryId)}</p>
                 </div>
                 <div>
-                  <span className={LABEL_CLASS}>Quantity</span>
+                  <span className={LABEL_CLASS}>{t("catalog.thQuantity")}</span>
                   <p
                     className={
                       stockDialog.item.quantity < 0 ? "text-red-600 font-bold" : "text-gray-700"
@@ -1481,26 +1856,26 @@ export function CatalogScreen() {
                   </p>
                 </div>
                 <div>
-                  <span className={LABEL_CLASS}>Status</span>
+                  <span className={LABEL_CLASS}>{t("catalog.thStatus")}</span>
                   <p className="text-gray-700">
-                    {STOCK_STATUS_LABEL[stockStatus(stockDialog.item)]}
+                    {t(STATUS_KEY[stockStatus(stockDialog.item)])}
                   </p>
                 </div>
               </div>
 
               <div>
-                <span className={LABEL_CLASS}>Recent Movements</span>
+                <span className={LABEL_CLASS}>{t("catalog.recentMovements")}</span>
                 {movements.length === 0 ? (
-                  <p className="text-sm text-gray-400">No movements recorded yet.</p>
+                  <p className="text-sm text-gray-400">{t("catalog.noMovements")}</p>
                 ) : (
                   <ul className="max-h-48 overflow-y-auto divide-y divide-gray-100 text-sm">
                     {movements.map((movement) => (
                       <li key={movement.id} className="py-2 flex justify-between gap-3">
                         <div className="min-w-0">
                           <span className="font-medium text-gray-800 capitalize">
-                            {movement.kind}
+                            {t(KIND_LABEL[movement.kind] ?? "catalog.kindRemove")}
                           </span>
-                          <span className="text-gray-500"> — {movement.reason}</span>
+                          <span className="text-gray-500"> — {t(REASON_LABEL[movement.reason] ?? "catalog.reasonOther")}</span>
                           {movement.note ? (
                             <div className="text-xs text-gray-400 truncate">{movement.note}</div>
                           ) : null}
@@ -1535,16 +1910,12 @@ export function CatalogScreen() {
                     openEditStock(item);
                   }}
                 >
-                  Edit Item
+                  {t("catalog.editItem")}
                 </Button>
                 <Button
-                  onClick={() => {
-                    const item = stockDialog.item;
-                    setAdjustForm({ kind: "add", quantity: "", unitCost: "", vendor: "", expenseCategory: "", reason: ADJUST_REASONS[0], customReason: "", note: "" });
-                    setStockDialog({ mode: "adjust", item });
-                  }}
+                  onClick={() => { const item = stockDialog.item; openAdjust(item); }}
                 >
-                  Adjust Stock
+                  {t("catalog.adjustStock")}
                 </Button>
               </DialogFooter>
             </div>
@@ -1562,38 +1933,29 @@ export function CatalogScreen() {
           }
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{menuForm?.id ? "Edit Menu Item" : "New Menu Item"}</DialogTitle>
+            <DialogTitle>{menuForm?.id ? t("catalog.editMenuItem") : t("catalog.newMenuItem")}</DialogTitle>
             <DialogDescription>
-              Sellable items shown in the Register. Modifiers are preserved.
+              {t("catalog.menuDesc")}
             </DialogDescription>
           </DialogHeader>
           {menuForm ? (
             <form onSubmit={(event) => void saveMenuForm(event)} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={LABEL_CLASS}>Name</label>
+                  <label className={LABEL_CLASS}>{t("settings.name")}</label>
                   <input
                     autoFocus
                     type="text"
                     value={menuForm.name}
                     onChange={(event) => setMenuForm({ ...menuForm, name: event.target.value })}
                     className={FIELD_CLASS}
-                    placeholder="e.g. Mofongo"
+                    placeholder={t("catalog.menuNamePlaceholder")}
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Spanish name (optional)</label>
-                  <input
-                    type="text"
-                    value={menuForm.nameEs}
-                    onChange={(event) => setMenuForm({ ...menuForm, nameEs: event.target.value })}
-                    className={FIELD_CLASS}
-                  />
-                </div>
-                <div>
-                  <label className={LABEL_CLASS}>Price (USD)</label>
+                  <label className={LABEL_CLASS}>{t("catalog.priceUsd")}</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1605,7 +1967,7 @@ export function CatalogScreen() {
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Category</label>
+                  <label className={LABEL_CLASS}>{t("catalog.category")}</label>
                   <select
                     value={menuForm.categoryId}
                     onChange={(event) =>
@@ -1613,7 +1975,7 @@ export function CatalogScreen() {
                     }
                     className={FIELD_CLASS}
                   >
-                    <option value="">No category</option>
+                    <option value="">{t("catalog.noCategory")}</option>
                     {categories.map((category) => (
                       <option key={category.id} value={category.id}>
                         {category.name}
@@ -1622,7 +1984,7 @@ export function CatalogScreen() {
                   </select>
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Station</label>
+                  <label className={LABEL_CLASS}>{t("catalog.thStation")}</label>
                   <select
                     value={menuForm.station}
                     onChange={(event) =>
@@ -1633,13 +1995,13 @@ export function CatalogScreen() {
                     }
                     className={FIELD_CLASS}
                   >
-                    <option value="">Unassigned</option>
-                    <option value="kitchen">Kitchen</option>
-                    <option value="bar">Bar</option>
+                    <option value="">{t("catalog.unassigned")}</option>
+                    <option value="kitchen">{t("catalog.kitchen")}</option>
+                    <option value="bar">{t("catalog.bar")}</option>
                   </select>
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Status</label>
+                  <label className={LABEL_CLASS}>{t("catalog.thStatus")}</label>
                   <select
                     value={menuForm.status}
                     onChange={(event) =>
@@ -1650,8 +2012,8 @@ export function CatalogScreen() {
                     }
                     className={FIELD_CLASS}
                   >
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
+                    <option value="active">{t("catalog.active")}</option>
+                    <option value="inactive">{t("catalog.inactive")}</option>
                   </select>
                 </div>
               </div>
@@ -1662,8 +2024,228 @@ export function CatalogScreen() {
                   onChange={(event) => setMenuForm({ ...menuForm, taxable: event.target.checked })}
                   className="h-4 w-4 rounded accent-orange-500"
                 />
-                Taxable
+                {t("catalog.taxable")}
               </label>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={LABEL_CLASS}>{t("catalog.linkedStock")}</label>
+                  <select
+                    value={menuForm.linkStockId}
+                    onChange={(event) =>
+                      setMenuForm({ ...menuForm, linkStockId: event.target.value })
+                    }
+                    className={FIELD_CLASS}
+                  >
+                    <option value="">{t("catalog.noLink")}</option>
+                    {inventory
+                      .filter((i) => i.active)
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name} ({item.unit})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={LABEL_CLASS}>{t("catalog.linkQty")}</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={menuForm.linkQty}
+                    disabled={!menuForm.linkStockId}
+                    onChange={(event) =>
+                      setMenuForm({ ...menuForm, linkQty: event.target.value })
+                    }
+                    className={menuForm.linkStockId ? FIELD_CLASS : DISABLED_FIELD_CLASS}
+                    placeholder="1"
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-gray-400">{t("catalog.linkHint")}</p>
+              <label className="flex items-center gap-2 text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={menuForm.manual86}
+                  onChange={(event) => setMenuForm({ ...menuForm, manual86: event.target.checked })}
+                  className="h-4 w-4 rounded accent-orange-500"
+                />
+                {t("catalog.manual86")}
+              </label>
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <label className={LABEL_CLASS}>{t("catalog.recipe")}</label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setMenuForm({
+                        ...menuForm,
+                        recipeLines: [...menuForm.recipeLines, { stockItemId: "", qty: "", usageUnit: "" }],
+                      })
+                    }
+                  >
+                    <Plus className="mr-1 h-4 w-4" />
+                    {t("catalog.addIngredient")}
+                  </Button>
+                </div>
+                {menuForm.recipeLines.length === 0 ? (
+                  <p className="text-xs text-gray-400">{t("catalog.recipeHint")}</p>
+                ) : (
+                  <div className="space-y-2">
+                    {menuForm.recipeLines.map((row, index) => (
+                      <div key={index} className="grid grid-cols-[minmax(0,1fr)_5rem_5rem_2.5rem] gap-2 items-center">
+                        <select
+                          value={row.stockItemId}
+                          onChange={(event) =>
+                            setMenuForm({
+                              ...menuForm,
+                              recipeLines: menuForm.recipeLines.map((r, i) =>
+                                i === index ? { ...r, stockItemId: event.target.value } : r,
+                              ),
+                            })
+                          }
+                          className={FIELD_CLASS}
+                        >
+                          <option value="">{t("catalog.pickStock")}</option>
+                          {inventory.filter((i) => i.active).map((i) => (
+                            <option key={i.id} value={i.id}>{i.name} ({i.unit})</option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={row.qty}
+                          placeholder={t("catalog.qtyPlaceholder")}
+                          onChange={(event) =>
+                            setMenuForm({
+                              ...menuForm,
+                              recipeLines: menuForm.recipeLines.map((r, i) =>
+                                i === index ? { ...r, qty: event.target.value } : r,
+                              ),
+                            })
+                          }
+                          className={FIELD_CLASS}
+                        />
+                        <select
+                          value={row.usageUnit}
+                          onChange={(event) =>
+                            setMenuForm({
+                              ...menuForm,
+                              recipeLines: menuForm.recipeLines.map((r, i) =>
+                                i === index ? { ...r, usageUnit: event.target.value } : r,
+                              ),
+                            })
+                          }
+                          className={FIELD_CLASS}
+                        >
+                          <option value="">{t("catalog.noneUnit")}</option>
+                          {INVENTORY_UNITS.map((u) => (
+                            <option key={u} value={u}>{u}</option>
+                          ))}
+                        </select>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() =>
+                            setMenuForm({
+                              ...menuForm,
+                              recipeLines: menuForm.recipeLines.filter((_, i) => i !== index),
+                            })
+                          }
+                          className="h-auto p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <label className={LABEL_CLASS}>{t("catalog.modifiers")}</label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setMenuForm({
+                        ...menuForm,
+                        modifiers: [
+                          ...menuForm.modifiers,
+                          { id: `m-${crypto.randomUUID()}`, name: "", price: "" },
+                        ],
+                      })
+                    }
+                  >
+                    <Plus className="mr-1 h-4 w-4" />
+                    {t("catalog.addModifier")}
+                  </Button>
+                </div>
+                {menuForm.modifiers.length === 0 ? (
+                  <p className="text-xs text-gray-400">
+                    {t("catalog.modifierHint")}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {menuForm.modifiers.map((modifier, index) => (
+                      <div
+                        key={modifier.id}
+                        className="grid grid-cols-[minmax(0,1fr)_5.5rem_2.75rem] gap-2 items-center"
+                      >
+                        <input
+                          type="text"
+                          value={modifier.name}
+                          placeholder={t("catalog.modifierNamePlaceholder")}
+                          onChange={(event) =>
+                            setMenuForm({
+                              ...menuForm,
+                              modifiers: menuForm.modifiers.map((m, i) =>
+                                i === index ? { ...m, name: event.target.value } : m,
+                              ),
+                            })
+                          }
+                          className={`${FIELD_CLASS} w-full min-w-0`}
+                        />
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={modifier.price}
+                          placeholder="0.00"
+                          title={t("catalog.modifierPriceTitle")}
+                          onChange={(event) =>
+                            setMenuForm({
+                              ...menuForm,
+                              modifiers: menuForm.modifiers.map((m, i) =>
+                                i === index ? { ...m, price: event.target.value } : m,
+                              ),
+                            })
+                          }
+                          className={`${FIELD_CLASS} w-full min-w-0`}
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="h-auto w-full p-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600"
+                          aria-label={t("catalog.removeModifier")}
+                          onClick={() =>
+                            setMenuForm({
+                              ...menuForm,
+                              modifiers: menuForm.modifiers.filter((_, i) => i !== index),
+                            })
+                          }
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               <DialogFooter>
                 <Button
                   type="button"
@@ -1674,10 +2256,10 @@ export function CatalogScreen() {
                     setMenuForm(null);
                   }}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
                 <Button type="submit" disabled={saving}>
-                  {saving ? "Saving." : menuForm.id ? "Save Changes" : "Add Item"}
+                  {saving ? t("settings.saving") : menuForm.id ? t("staff.saveChanges") : t("catalog.addItem")}
                 </Button>
               </DialogFooter>
             </form>
@@ -1685,26 +2267,219 @@ export function CatalogScreen() {
         </DialogContent>
       </Dialog>
 
+      {/* Order up to par, grouped by supplier */}
+      <Dialog open={orderOpen} onOpenChange={(o) => !o && setOrderOpen(false)}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{t("catalog.orderTitle")}</DialogTitle>
+            <DialogDescription>{t("catalog.orderDesc")}</DialogDescription>
+          </DialogHeader>
+          {(() => {
+            const groups = buildOrderList(inventory);
+            if (groups.length === 0) {
+              return <p className="text-sm text-gray-400 py-4 text-center">{t("catalog.orderEmpty")}</p>;
+            }
+            return (
+              <div className="space-y-4">
+                {groups.map((group) => (
+                  <div key={group.supplier ?? ""}>
+                    <div className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">
+                      {group.supplier ?? t("catalog.noSupplier")}
+                    </div>
+                    <div className="space-y-2">
+                      {group.lines.map((line) => (
+                        <div key={line.itemId} className="grid grid-cols-[minmax(0,1fr)_6rem_5.5rem] gap-2 items-center">
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-gray-800 truncate">{line.name}</div>
+                            <div className="text-[11px] text-gray-400">
+                              {t("catalog.onHandPar", { onHand: formatQuantity(line.onHand, locale), par: formatQuantity(line.par, locale), unit: line.unit })}
+                            </div>
+                          </div>
+                          <div className="text-right text-sm font-bold text-gray-800">
+                            {formatQuantity(parseDecimal(orderQty[line.itemId] ?? "") ?? line.suggested, locale)} {line.unit}
+                          </div>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={orderQty[line.itemId] ?? String(line.suggested)}
+                            onChange={(event) =>
+                              setOrderQty({ ...orderQty, [line.itemId]: event.target.value })
+                            }
+                            className={FIELD_CLASS}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOrderOpen(false)}>
+              {t("common.close")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Receive delivery -> stock + latest cost */}
+      <Dialog open={receiveOpen} onOpenChange={(o) => !o && !savingReceive && setReceiveOpen(false)}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{t("catalog.receiveTitle")}</DialogTitle>
+            <DialogDescription>{t("catalog.receiveDesc")}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <label className={LABEL_CLASS}>{t("catalog.supplier")}</label>
+              <input
+                type="text"
+                value={receiveVendor}
+                onChange={(event) => setReceiveVendor(event.target.value)}
+                className={FIELD_CLASS}
+                placeholder={t("catalog.supplierPlaceholder")}
+              />
+            </div>
+            {receiveLines.map((row, index) => {
+              const item = inventory.find((i) => i.id === row.itemId);
+              const unitLabel = item?.purchaseUnit || item?.unit || "";
+              let preview: string | null = null;
+              if (item && row.qty.trim() && row.cost.trim()) {
+                try {
+                  const computed = receiveLineToStock(
+                    { unit: item.unit, purchaseUnit: item.purchaseUnit ?? null, purchaseToStock: item.purchaseToStock ?? null },
+                    {
+                      purchaseQty: parseDecimal(row.qty) ?? NaN,
+                      invoiceCostCents: Math.round((parseDecimal(row.cost) ?? NaN) * 100),
+                    },
+                  );
+                  preview = `+${formatQuantity(computed.stockQty, locale)} ${computed.displayUnit} · ${money(computed.unitCostCents)}/${item.unit}`;
+                } catch {
+                  preview = null;
+                }
+              }
+              return (
+                <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_2rem] gap-2 items-start">
+                  <select
+                    value={row.itemId}
+                    onChange={(event) =>
+                      setReceiveLines(receiveLines.map((r, i) => (i === index ? { ...r, itemId: event.target.value } : r)))
+                    }
+                    className={FIELD_CLASS}
+                  >
+                    <option value="">{t("catalog.receivePickItem")}</option>
+                    {inventory
+                      .filter((i) => i.active)
+                      .map((i) => (
+                        <option key={i.id} value={i.id}>
+                          {i.name}
+                        </option>
+                      ))}
+                  </select>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={row.qty}
+                    placeholder={unitLabel || t("catalog.quantityUnit", { unit: "?" })}
+                    onChange={(event) =>
+                      setReceiveLines(receiveLines.map((r, i) => (i === index ? { ...r, qty: event.target.value } : r)))
+                    }
+                    className={FIELD_CLASS}
+                    title={unitLabel ? t("catalog.quantityUnit", { unit: unitLabel }) : undefined}
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={row.cost}
+                    placeholder={t("catalog.costPh")}
+                    onChange={(event) =>
+                      setReceiveLines(receiveLines.map((r, i) => (i === index ? { ...r, cost: event.target.value } : r)))
+                    }
+                    className={FIELD_CLASS}
+                    title={t("catalog.invoiceCost")}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={receiveLines.length <= 1}
+                    onClick={() => setReceiveLines(receiveLines.filter((_, i) => i !== index))}
+                    className="h-auto p-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-30"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                  {preview ? (
+                    <p className="col-span-4 -mt-1 text-xs text-emerald-700">{preview}</p>
+                  ) : null}
+                </div>
+              );
+            })}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setReceiveLines([...receiveLines, { key: crypto.randomUUID(), itemId: "", qty: "", cost: "" }])}
+              className="h-auto px-3 py-1.5 rounded-lg text-xs font-bold"
+            >
+              <Plus className="w-3.5 h-3.5 mr-1" /> {t("catalog.receiveAddLine")}
+            </Button>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" disabled={savingReceive} onClick={() => setReceiveOpen(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button disabled={savingReceive} onClick={() => void saveReceive()}>
+              {savingReceive ? t("settings.saving") : t("catalog.receiveSave")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Stock count -> COGS */}
       <Dialog open={countOpen} onOpenChange={(o) => !o && !savingCount && setCountOpen(false)}>
         <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Inventory Count (this month)</DialogTitle>
+            <DialogTitle>{t("catalog.countTitle")}</DialogTitle>
             <DialogDescription>
-              Enter counted quantities. COGS = opening + purchases − closing −
-              waste. Nothing posts to Easy2Bill yet (expense emission is a later
-              step).
+              {t("catalog.countDesc")}
             </DialogDescription>
           </DialogHeader>
           {inventory.filter((i) => i.active).length === 0 ? (
             <p className="text-sm text-gray-400 py-4 text-center">
-              No active stock items to count.
+              {t("catalog.noActiveStock")}
             </p>
           ) : (
             <div className="space-y-2">
-              {inventory
-                .filter((i) => i.active)
-                .map((item) => (
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <Input
+                  type="search"
+                  value={countQuery}
+                  onChange={(event) => setCountQuery(event.target.value)}
+                  placeholder={t("catalog.countSearch")}
+                  className="w-full pl-10 pr-4 py-2 bg-gray-100 border rounded-lg text-gray-500 focus:bg-white focus:border-orange-300 transition-all outline-none"
+                />
+              </div>
+              {(() => {
+                const q = countQuery.trim().toLowerCase();
+                const visible = inventory
+                  .filter((i) => i.active)
+                  .filter(
+                    (i) =>
+                      q === "" ||
+                      i.name.toLowerCase().includes(q) ||
+                      (i.sku ?? "").toLowerCase().includes(q),
+                  );
+                if (visible.length === 0) {
+                  return (
+                    <p className="text-sm text-gray-400 py-4 text-center">
+                      {t("catalog.countNoMatch")}
+                    </p>
+                  );
+                }
+                return visible.map((item) => (
                   <div
                     key={item.id}
                     className="grid grid-cols-[minmax(0,1fr)_7rem_6rem] gap-2 items-center"
@@ -1714,8 +2489,11 @@ export function CatalogScreen() {
                         {item.name}
                       </div>
                       <div className="text-[11px] text-gray-400">
-                        on-hand {item.quantity} {item.unit} · cost{" "}
-                        {money(item.unitCostCents)}/{item.unit}
+                        {t("catalog.onHandCost", {
+                          quantity: item.quantity,
+                          unit: item.unit,
+                          cost: money(item.unitCostCents),
+                        })}
                       </div>
                     </div>
                     <input
@@ -1734,28 +2512,29 @@ export function CatalogScreen() {
                       )}
                     </span>
                   </div>
-                ))}
+                ));
+              })()}
             </div>
           )}
           <div className="rounded-xl bg-gray-50 border border-gray-100 p-3 text-sm space-y-1">
             <div className="flex justify-between">
-              <span className="text-gray-500">Opening (last count)</span>
+              <span className="text-gray-500">{t("catalog.openingLast")}</span>
               <span>{money(priorCount?.closingValueCents ?? 0)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-500">Purchases (month)</span>
+              <span className="text-gray-500">{t("catalog.purchasesMonth")}</span>
               <span>{money(valuation?.purchasesValueCents ?? 0)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-500">Waste (month)</span>
+              <span className="text-gray-500">{t("catalog.wasteMonth")}</span>
               <span>-{money(valuation?.wasteValueCents ?? 0)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-500">Closing (counted)</span>
+              <span className="text-gray-500">{t("catalog.closingCounted")}</span>
               <span>-{money(countClosingCents)}</span>
             </div>
             <div className="flex justify-between border-t border-gray-200 pt-1 font-bold">
-              <span>COGS</span>
+              <span>{t("catalog.cogs")}</span>
               <span className={countCogsCents < 0 ? "text-red-600" : "text-gray-900"}>
                 {money(countCogsCents)}
               </span>
@@ -1763,14 +2542,19 @@ export function CatalogScreen() {
           </div>
           <DialogFooter>
             <Button variant="outline" disabled={savingCount} onClick={() => setCountOpen(false)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button disabled={savingCount} onClick={() => void saveCount()}>
-              {savingCount ? "Saving." : "Save Count"}
+              {savingCount ? t("settings.saving") : t("catalog.saveCount")}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ManagerPinPrompt
+        open={managerGate !== null}
+        onOpenChange={(open) => { if (!open) setManagerGate(null); }}
+        onVerified={() => { managerGate?.run(); setManagerGate(null); }}
+      />
     </div>
   );
 }

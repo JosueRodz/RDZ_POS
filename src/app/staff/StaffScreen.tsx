@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useI18n, type DictKey } from "@/lib/i18n";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import {
   Dialog,
@@ -52,8 +53,8 @@ const FIELD_CLASS =
 const LABEL_CLASS =
   "block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1";
 
-function roleLabel(role: StaffRole): string {
-  return role === "manager" ? "Manager" : "Cashier";
+function roleLabel(role: StaffRole): DictKey {
+  return role === "manager" ? "staff.manager" : "staff.cashier";
 }
 
 function initialsOf(name: string): string {
@@ -86,6 +87,7 @@ function validatePin(pin: string): string | null {
 }
 
 export function StaffScreen() {
+  const t = useI18n((s) => s.t);
   const [staff, setStaff] = useState<StaffRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
@@ -120,7 +122,7 @@ export function StaffScreen() {
     staff.find((member) => member.id === session?.staffId) ?? staff[0];
   const currentName =
     session?.staffName || currentStaff?.name || session?.companyName || "RDZ POS";
-  const currentRole = currentStaff ? roleLabel(currentStaff.role) : "Cashier";
+  const currentRole = currentStaff ? roleLabel(currentStaff.role) : "staff.cashier";
 
   const visibleStaff = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -180,7 +182,7 @@ export function StaffScreen() {
         active: form.active,
         pin: form.pin.length > 0 ? form.pin : null,
       });
-      toast.success(form.id ? "Staff updated" : "Staff added");
+      toast.success(form.id ? t("staff.updated") : t("staff.added"));
       setForm(null);
       await load();
     } catch (err) {
@@ -193,7 +195,7 @@ export function StaffScreen() {
   async function submitStatusChange() {
     if (!confirm) return;
     if (confirm.staff.id === session?.staffId && !confirm.active) {
-      toast.error("You cannot deactivate your own profile");
+      toast.error(t("staff.cannotDeactivateSelf"));
       setConfirm(null);
       return;
     }
@@ -206,7 +208,7 @@ export function StaffScreen() {
         active: confirm.active,
         pin: null,
       });
-      toast.success(confirm.active ? "Staff reactivated" : "Staff deactivated");
+      toast.success(confirm.active ? t("staff.reactivated") : t("staff.deactivated"));
       setConfirm(null);
       await load();
     } catch (err) {
@@ -223,7 +225,7 @@ export function StaffScreen() {
           <Search className="absolute left-3 w-4 h-4 text-gray-400" />
           <Input
             type="search"
-            placeholder="Search staff..."
+            placeholder={t("staff.searchPlaceholder")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             className="w-full pl-10 pr-4 py-2 bg-gray-100 border rounded-lg text-gray-500 focus:bg-white focus:border-orange-300 transition-all outline-none"
@@ -233,7 +235,7 @@ export function StaffScreen() {
         <div className="flex items-center gap-4 ml-4">
           <Button
             variant="ghost"
-            title="Refresh"
+            title={t("common.refresh")}
             className="p-2 hover:bg-gray-100 rounded-full"
             onClick={() => void load()}
           >
@@ -246,7 +248,7 @@ export function StaffScreen() {
             </span>
             <div className="flex flex-col">
               <span className="text-sm font-bold leading-none">{currentName}</span>
-              <span className="text-[10px] text-gray-400 uppercase">{currentRole}</span>
+              <span className="text-[10px] text-gray-400 uppercase">{t(currentRole)}</span>
             </div>
           </div>
         </div>
@@ -255,12 +257,12 @@ export function StaffScreen() {
       <div className="flex-1 overflow-hidden flex">
         <div className="flex-1 p-6 bg-white overflow-y-auto">
           <div className="flex justify-between items-center mb-4">
-            <h1 className="text-xl font-bold text-gray-900">Staff Management</h1>
+            <h1 className="text-xl font-bold text-gray-900">{t("staff.management")}</h1>
             <Button
               className="bg-orange-500 hover:bg-orange-600 text-white px-3 py-2 rounded-lg text-sm font-bold flex items-center gap-2 shadow-md"
               onClick={openAdd}
             >
-              <Plus className="w-4 h-4" /> Add Staff
+              <Plus className="w-4 h-4" /> {t("staff.add")}
             </Button>
           </div>
 
@@ -277,10 +279,10 @@ export function StaffScreen() {
                   }
                 >
                   {value === "all"
-                    ? "All Staff"
+                    ? t("staff.allStaff")
                     : value === "active"
-                      ? "Active"
-                      : "Inactive"}
+                      ? t("staff.active")
+                      : t("staff.inactive")}
                 </Button>
               ))}
             </div>
@@ -290,9 +292,9 @@ export function StaffScreen() {
               onChange={(event) => setSort(event.target.value as Sort)}
               className="px-3 py-2 bg-gray-50 border rounded-lg text-sm focus:border-orange-300 outline-none cursor-pointer"
             >
-              <option value="name">Sort by: Name (A-Z)</option>
-              <option value="role">Sort by: Role</option>
-              <option value="status">Sort by: Status</option>
+              <option value="name">{t("staff.sortName")}</option>
+              <option value="role">{t("staff.sortRole")}</option>
+              <option value="status">{t("staff.sortStatus")}</option>
             </select>
           </div>
 
@@ -301,11 +303,11 @@ export function StaffScreen() {
               <table className="w-full min-w-[720px] border-collapse text-left">
                 <thead>
                   <tr className="bg-gray-50 text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200">
-                    <th className="text-left py-3 pl-4 pr-4 whitespace-nowrap">Name</th>
-                    <th className="text-center py-3 px-4 whitespace-nowrap">Role</th>
-                    <th className="text-left py-3 px-4 whitespace-nowrap">PIN</th>
-                    <th className="text-right py-3 px-4 whitespace-nowrap">Status</th>
-                    <th className="text-right py-3 pl-4 pr-4 whitespace-nowrap">Actions</th>
+                    <th className="text-left py-3 pl-4 pr-4 whitespace-nowrap">{t("staff.name")}</th>
+                    <th className="text-center py-3 px-4 whitespace-nowrap">{t("staff.role")}</th>
+                    <th className="text-left py-3 px-4 whitespace-nowrap">{t("staff.pin")}</th>
+                    <th className="text-right py-3 px-4 whitespace-nowrap">{t("staff.status")}</th>
+                    <th className="text-right py-3 pl-4 pr-4 whitespace-nowrap">{t("staff.actions")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-sm">
@@ -331,7 +333,7 @@ export function StaffScreen() {
                       </td>
                       <td className="text-center py-3 px-4">
                         <span className={roleClasses(member.role)}>
-                          {roleLabel(member.role)}
+                          {t(roleLabel(member.role))}
                         </span>
                       </td>
                       <td className="py-3 px-4">
@@ -342,19 +344,19 @@ export function StaffScreen() {
                               : "text-xs font-bold text-amber-600"
                           }
                         >
-                          {member.pinSet ? "Set" : "Not set"}
+                          {member.pinSet ? t("staff.set") : t("staff.notSet")}
                         </span>
                       </td>
                       <td className="text-right py-3 px-4">
                         <span className={statusClasses(member.active)}>
-                          {member.active ? "Active" : "Inactive"}
+                          {member.active ? t("staff.active") : t("staff.inactive")}
                         </span>
                       </td>
                       <td className="text-right py-3 pl-4 pr-4">
                         <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="ghost"
-                            title="Edit"
+                            title={t("staff.edit")}
                             onClick={() => openEdit(member)}
                             className="p-1.5 hover:bg-orange-100 rounded text-gray-600 hover:text-orange-600 transition"
                           >
@@ -365,7 +367,7 @@ export function StaffScreen() {
                               variant="ghost"
                               title={
                                 member.id === session?.staffId
-                                  ? "You cannot deactivate your own profile"
+                                  ? t("staff.cannotDeactivateSelf")
                                   : "Deactivate"
                               }
                               disabled={member.id === session?.staffId}
@@ -377,7 +379,7 @@ export function StaffScreen() {
                           ) : (
                             <Button
                               variant="ghost"
-                              title="Reactivate"
+                              title={t("staff.reactivate")}
                               onClick={() => setConfirm({ staff: member, active: true })}
                               className="p-1.5 hover:bg-green-100 rounded text-gray-600 hover:text-green-600 transition"
                             >
@@ -391,7 +393,7 @@ export function StaffScreen() {
                   {visibleStaff.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-10 text-center text-sm text-gray-400">
-                        {loading ? "Loading staff." : "No staff match this view."}
+                        {loading ? t("staff.loading") : t("staff.noMatch")}
                       </td>
                     </tr>
                   ) : null}
@@ -410,7 +412,7 @@ export function StaffScreen() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{form?.id ? "Edit Staff" : "Add New Staff"}</DialogTitle>
+            <DialogTitle>{form?.id ? t("staff.editModal") : t("staff.addNew")}</DialogTitle>
             <DialogDescription>
               {form?.id
                 ? "Update the roster entry. Leave PIN blank to keep the current one."
@@ -420,7 +422,7 @@ export function StaffScreen() {
           {form ? (
             <form onSubmit={(event) => void submitForm(event)} className="space-y-4">
               <div>
-                <label className={LABEL_CLASS}>Name</label>
+                <label className={LABEL_CLASS}>{t("staff.name")}</label>
                 <input
                   autoFocus
                   type="text"
@@ -429,12 +431,12 @@ export function StaffScreen() {
                     setForm({ ...form, name: event.target.value })
                   }
                   className={FIELD_CLASS}
-                  placeholder="Full name"
+                  placeholder={t("staff.namePlaceholder")}
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={LABEL_CLASS}>Role</label>
+                  <label className={LABEL_CLASS}>{t("staff.role")}</label>
                   <select
                     value={form.role}
                     onChange={(event) =>
@@ -445,13 +447,13 @@ export function StaffScreen() {
                     }
                     className={FIELD_CLASS}
                   >
-                    <option value="cashier">Cashier</option>
-                    <option value="manager">Manager</option>
+                    <option value="cashier">{t("staff.cashier")}</option>
+                    <option value="manager">{t("staff.manager")}</option>
                   </select>
                 </div>
                 <div>
                   <label className={LABEL_CLASS}>
-                    {form.id ? "New PIN (optional)" : "PIN (optional)"}
+                    {form.id ? t("staff.newPinOptional") : t("staff.pinOptional")}
                   </label>
                   <input
                     type="password"
@@ -464,7 +466,7 @@ export function StaffScreen() {
                       })
                     }
                     className={FIELD_CLASS}
-                    placeholder="4-8 digits"
+                    placeholder={t("staff.pinPlaceholder")}
                   />
                 </div>
               </div>
@@ -477,7 +479,7 @@ export function StaffScreen() {
                   }
                   className="h-4 w-4 rounded accent-orange-500"
                 />
-                Active (can sign in)
+                {t("staff.activeHelp")}
               </label>
               {formError ? (
                 <p className="text-sm font-medium text-destructive">{formError}</p>
@@ -489,10 +491,10 @@ export function StaffScreen() {
                   disabled={saving}
                   onClick={() => setForm(null)}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
                 <Button type="submit" disabled={saving}>
-                  {saving ? "Saving." : form.id ? "Save Changes" : "Add Staff"}
+                  {saving ? t("settings.saving") : form.id ? t("staff.saveChanges") : t("staff.add")}
                 </Button>
               </DialogFooter>
             </form>
@@ -502,7 +504,7 @@ export function StaffScreen() {
 
       <ConfirmDialog
         open={confirm !== null}
-        title={confirm?.active ? "Reactivate staff" : "Deactivate staff"}
+        title={confirm?.active ? t("staff.reactivateStaff") : t("staff.deactivateStaff")}
         description={
           confirm
             ? confirm.active
@@ -510,7 +512,7 @@ export function StaffScreen() {
               : `${confirm.staff.name} will no longer appear on the login screen.`
             : undefined
         }
-        confirmLabel={confirm?.active ? "Reactivate" : "Deactivate"}
+        confirmLabel={confirm?.active ? t("staff.reactivate") : t("staff.deactivate")}
         destructive={!confirm?.active}
         pending={confirming}
         onOpenChange={(open) => {

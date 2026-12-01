@@ -14,6 +14,22 @@ export default defineConfig(() => ({
     },
   },
 
+  build: {
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules")) {
+            if (id.includes("firebase")) return "firebase";
+            if (id.includes("lucide") || id.includes("sonner") || id.includes("@radix")) return "ui";
+            if (id.includes("react-router")) return "router";
+            return "vendor";
+          }
+        },
+      },
+    },
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors

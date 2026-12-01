@@ -6,10 +6,9 @@ export const POS_COLLECTIONS = {
   tabs: "posTabs",
   closeouts: "posCloseouts",
   catalog: "posCatalog",
-  terminals: "posTerminals",
-  locations: "posLocations",
+  catalogLinks: "posCatalogLinks",
+  recipes: "posRecipes",
   staff: "posStaff",
-  dailySummaries: "posDailySummaries",
   invoiceLinks: "posInvoiceLinks",
   invoices: "invoices",
   expenses: "expenses",
@@ -25,12 +24,4 @@ export type PosCollectionName =
 
 export function companyCollection(companyId: string, name: string): string {
   return `${COMPANIES_COLLECTION}/${companyId}/${name}`;
-}
-
-export function companyDoc(
-  companyId: string,
-  name: string,
-  docId: string,
-): string {
-  return `${COMPANIES_COLLECTION}/${companyId}/${name}/${docId}`;
 }

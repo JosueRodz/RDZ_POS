@@ -1,15 +1,11 @@
 import { DEFAULT_IVU_RATES, type TaxRate } from "@/lib/money";
 import type { PaymentType } from "@/lib/types";
-import {
-  DEFAULT_TABLE_COUNT,
-  MAX_TABLE_COUNT,
-  MIN_TABLE_COUNT,
-} from "@/store/session";
+import { DEFAULT_TABLE_COUNT, clampTableCount } from "@/store/session";
+export { clampTableCount };
 import { DEFAULT_DATE_FORMAT, isDateFormat, type DateFormat } from "@/lib/format/date";
 
 export const SETTINGS_KEY = "settings:v1";
 export const COMPANY_PROFILE_KEY = "companyProfile:v1";
-export const SETTINGS_DOC_ID = "settings";
 
 export type Currency = "USD";
 export const LOCKED_CURRENCY: Currency = "USD";
@@ -71,20 +67,6 @@ export const DEFAULT_COMPANY_PROFILE: CompanyProfileCache = {
   website: "",
   updatedAt: 0,
 };
-
-export function clampTableCount(value: unknown): number {
-  const parsed =
-    typeof value === "number"
-      ? value
-      : typeof value === "string"
-        ? Number(value.trim())
-        : Number.NaN;
-  if (!Number.isFinite(parsed)) return DEFAULT_TABLE_COUNT;
-  const integer = Math.trunc(parsed);
-  if (integer < MIN_TABLE_COUNT) return MIN_TABLE_COUNT;
-  if (integer > MAX_TABLE_COUNT) return MAX_TABLE_COUNT;
-  return integer;
-}
 
 function enabledPaymentMethods(value: unknown): Record<PaymentType, boolean> {
   const source =

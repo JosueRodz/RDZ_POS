@@ -196,6 +196,31 @@ await roundtrip(
 );
 
 await roundtrip(
+  "posCatalogLinks",
+  `companies/${COMPANY}/posCatalogLinks`,
+  `c-${stamp}`,
+  {
+    catalogItemId: `c-${stamp}`,
+    stockItemId: `inv-${stamp}`,
+    qty: 1,
+    updatedAt: stamp,
+  },
+  { stockItemId: `inv-${stamp}`, qty: 1 },
+);
+
+await roundtrip(
+  "posRecipes",
+  `companies/${COMPANY}/posRecipes`,
+  `c-${stamp}`,
+  {
+    catalogItemId: `c-${stamp}`,
+    lines: [{ stockItemId: `inv-${stamp}`, quantity: 0.5, usageUnit: "kg" }],
+    updatedAt: stamp,
+  },
+  { catalogItemId: `c-${stamp}` },
+);
+
+await roundtrip(
   "posReservations",
   `companies/${COMPANY}/posReservations`,
   `res-${stamp}`,

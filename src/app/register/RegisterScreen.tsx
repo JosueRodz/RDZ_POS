@@ -19,7 +19,7 @@ import { DEFAULT_IVU_RATES, formatMoney, lineTotalCents, saleTotals } from "@/li
 import { refreshSyncStatus } from "@/lib/register/commitSale";
 import { seedDemoCatalogIfEmpty } from "@/lib/register/demoCatalog";
 import { pos } from "@/lib/tauri";
-import type { CatalogItem, Category, PaymentType, SaleRecord, TabRecord } from "@/lib/types";
+import type { CatalogItem, Category, InventoryItem, PaymentType, Recipe, SaleRecord, TabRecord } from "@/lib/types";
 import { useCart } from "@/store/cart";
 import { enabledPaymentMethodList } from "@/lib/settings/model";
 import { useSettings } from "@/store/settings";
@@ -39,7 +39,7 @@ import {
   sendToKitchen,
 } from "@/lib/print/kitchen";
 import { unfiredLines } from "@/lib/print/tickets";
-import { CatalogGrid, localizedItemName } from "./CatalogGrid";
+import { CatalogGrid } from "./CatalogGrid";
 import { ItemDialog, type ItemDialogResult } from "./ItemDialog";
 import { PaymentDialog } from "./PaymentDialog";
 
@@ -68,6 +68,8 @@ export function RegisterScreen() {
   const [categoryList, setCategoryList] = useState<Category[]>([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
+  const [stockById, setStockById] = useState<Record<string, InventoryItem>>({});
+  const [recipeByCatalogId, setRecipeByCatalogId] = useState<Record<string, Recipe>>({});
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
   const [itemDialogOpen, setItemDialogOpen] = useState(false);
   const [noteLineId, setNoteLineId] = useState<string | null>(null);
@@ -93,21 +95,35 @@ export function RegisterScreen() {
     const query = search.trim().toLowerCase();
     if (category !== "all" && !categories.includes(category)) return [];
     return items.filter((item) => {
+      if ((item as unknown as { manual86?: boolean; manual_86?: boolean }).manual86 || (item as unknown as { manual_86?: boolean }).manual_86) return false;
+      const recipe = recipeByCatalogId[item.id];
+      if (recipe && recipe.lines.length > 0) {
+        for (const line of recipe.lines) {
+          const stock = stockById[line.stockItemId];
+          if (stock && stock.quantity <= 0) return false;
+        }
+      } else {
+        // 1:1 sellable fallback already handled by stock quantity via manual stock? keep visible
+      }
       if (category !== "all" && item.categoryId !== category) return false;
       if (query.length === 0) return true;
-      const primaryName = localizedItemName(item, locale).toLowerCase();
-      const englishName = item.name.toLowerCase();
-      const spanishName = (item.nameEs ?? "").toLowerCase();
-      return primaryName.includes(query) || englishName.includes(query) || spanishName.includes(query);
+      return item.name.toLowerCase().includes(query);
     });
-  }, [items, category, categories, locale, search]);
+  }, [items, category, categories, search, recipeByCatalogId, stockById]);
   useEffect(() => {
     if (category !== "all" && !categories.includes(category)) setCategory("all");
   }, [category, categories]);
 
   const loadCatalog = useCallback(async () => {
     if (devMode) await seedDemoCatalogIfEmpty();
-    setItems(await pos.listCatalog(true));
+    const [catalog, inv, rec] = await Promise.all([
+      pos.listCatalog(true),
+      pos.listInventory(false).catch(() => [] as InventoryItem[]),
+      pos.listRecipes().catch(() => [] as Recipe[]),
+    ]);
+    setItems(catalog);
+    setStockById(Object.fromEntries(inv.map((i) => [i.id, i])));
+    setRecipeByCatalogId(Object.fromEntries(rec.map((r) => [r.catalogItemId, r])));
     try {
       setCategoryList(await loadCategoriesWithSeed());
     } catch {
@@ -139,7 +155,6 @@ export function RegisterScreen() {
       const open = await loadOpenTabsForSession(current);
       if (cancelled) return;
       if (open.length === 0) {
-        toast.info("No open tabs. Start one from the Tables screen.");
         navigate("/tabs", { replace: true });
         return;
       }
@@ -182,7 +197,7 @@ export function RegisterScreen() {
   function onAddItem(result: ItemDialogResult) {
     if (!selectedItem) return;
     addFromCatalog(
-      { ...selectedItem, name: localizedItemName(selectedItem, locale) },
+      selectedItem,
       result.modifiers,
       result.note,
       result.quantity,
@@ -193,7 +208,7 @@ export function RegisterScreen() {
   async function onConfirmPayment(paymentType: PaymentType) {
     if (!session || !activeOpenTab || !activeTab) {
       setPaymentOpen(false);
-      toast.error("No open tab to pay. Return to Tables and select a tab.");
+      toast.error(t("register.noTabToPay"));
       return;
     }
     const paidTab = activeTab;
@@ -236,7 +251,7 @@ export function RegisterScreen() {
     try {
       const result = await sendToKitchen(activeTab, session, lines);
       if (result.firedCount === 0) {
-        toast.info("Nothing new to send");
+        toast.info(t("register.nothingNew"));
         return;
       }
       setLines(lines.map((l) => ({ ...l, fired: true })));
@@ -263,7 +278,7 @@ export function RegisterScreen() {
         totalCents: totals.totalCents,
         refId: activeTab?.id ?? null,
       });
-      toast.success("Bill queued for printing");
+      toast.success(t("register.billQueued"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
@@ -275,7 +290,7 @@ export function RegisterScreen() {
     if (!lastSale || !session) return;
     try {
       await enqueueReceipt({ sale: lastSale, storeName: session.companyName ?? "" });
-      toast.success("Receipt queued for printing");
+      toast.success(t("register.receiptQueued"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     }
@@ -341,7 +356,7 @@ export function RegisterScreen() {
                 </span>
               </div>
             ) : (
-              <span className="text-sm text-gray-400">No tab loaded</span>
+              <span className="text-sm text-gray-400">{t("register.noTabLoaded")}</span>
             )}
             <Button
               variant="outline"
@@ -371,7 +386,7 @@ export function RegisterScreen() {
               )}
               onClick={() => setCategory(cat.id)}
             >
-              {locale === "es" && cat.nameEs ? cat.nameEs : cat.name}
+              {cat.name}
             </Button>
             ))}
           </div>
@@ -572,7 +587,7 @@ export function RegisterScreen() {
                   onClick={() => void onSendToKitchen()}
                 >
                   <ChefHat className="w-4 h-4 text-orange-500" />
-                  {sendingKitchen ? "Sending." : "Send to Kitchen"}
+                  {sendingKitchen ? t("register.sending") : t("register.sendToKitchen")}
                 </Button>
               ) : null}
               <Button
@@ -582,7 +597,7 @@ export function RegisterScreen() {
                 onClick={() => void onPrintBill()}
               >
                 <ReceiptText className="w-4 h-4 text-orange-500" />
-                {printingBill ? "Printing." : "Print Bill"}
+                {printingBill ? t("register.printing") : t("register.printBill")}
               </Button>
             </div>
           ) : null}

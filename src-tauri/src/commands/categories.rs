@@ -11,7 +11,6 @@ pub fn category_payload(category: &Category) -> serde_json::Value {
     json!({
         "id": category.id,
         "name": category.name,
-        "nameEs": category.name_es,
         "sort": category.sort,
         "createdAt": category.created_at,
         "updatedAt": category.updated_at,
@@ -47,7 +46,6 @@ pub fn upsert_category_conn(conn: &Connection, input: &Category) -> Result<Categ
     let category = Category {
         id: id.clone(),
         name: name.to_string(),
-        name_es: input.name_es.clone().filter(|v| !v.trim().is_empty()),
         sort: input.sort,
         created_at,
         updated_at: now,
@@ -55,17 +53,15 @@ pub fn upsert_category_conn(conn: &Connection, input: &Category) -> Result<Categ
 
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     tx.execute(
-        "INSERT INTO categories (id, name, name_es, sort, updated_at, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO categories (id, name, sort, updated_at, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
-           name_es = excluded.name_es,
            sort = excluded.sort,
            updated_at = excluded.updated_at",
         params![
             category.id,
             category.name,
-            category.name_es,
             category.sort,
             category.updated_at,
             category.created_at,
@@ -80,7 +76,7 @@ pub fn upsert_category_conn(conn: &Connection, input: &Category) -> Result<Categ
 pub fn list_categories_conn(conn: &Connection) -> Result<Vec<Category>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, name, name_es, sort, created_at, updated_at
+            "SELECT id, name, sort, created_at, updated_at
              FROM categories ORDER BY sort, name",
         )
         .map_err(|e| e.to_string())?;
@@ -89,10 +85,9 @@ pub fn list_categories_conn(conn: &Connection) -> Result<Vec<Category>, String> 
             Ok(Category {
                 id: row.get(0)?,
                 name: row.get(1)?,
-                name_es: row.get(2)?,
-                sort: row.get(3)?,
-                created_at: row.get(4)?,
-                updated_at: row.get(5)?,
+                sort: row.get(2)?,
+                created_at: row.get(3)?,
+                updated_at: row.get(4)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -164,7 +159,6 @@ mod tests {
         Category {
             id: id.into(),
             name: name.into(),
-            name_es: None,
             sort: 0,
             created_at: 0,
             updated_at: 0,
@@ -175,12 +169,12 @@ mod tests {
         CatalogItem {
             id: id.into(),
             name: "Burger".into(),
-            name_es: None,
             price_cents: 1000,
             taxable: true,
             category_id: Some(category_id.into()),
             station: None,
             status: "active".into(),
+            manual_86: false,
             modifiers: Vec::<CatalogModifier>::new(),
         }
     }

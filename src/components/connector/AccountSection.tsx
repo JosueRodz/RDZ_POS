@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { LogIn, LogOut, Unplug } from "lucide-react";
 import { toast } from "sonner";
+import { useI18n } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { configSource, firebaseConfigured } from "@/lib/firebase/config";
@@ -18,6 +19,7 @@ const SECTION_CARD =
   "bg-white border border-gray-100 rounded-2xl p-5 shadow-sm";
 
 export function AccountSection() {
+  const t = useI18n((s) => s.t);
   const session = useSession((s) => s.session);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -32,12 +34,12 @@ export function AccountSection() {
 
   async function onSignIn() {
     if (!configured) {
-      toast.error("Configure the Easy2Bill backend first, then restart if you just saved it.");
+      toast.error(t("connector.needBackend"));
       return;
     }
     const trimmed = email.trim();
     if (!trimmed || !password) {
-      toast.error("Enter the account email and password");
+      toast.error(t("connector.needCredentials"));
       return;
     }
     setBusy(true);
@@ -46,7 +48,7 @@ export function AccountSection() {
       const newSession = await startTerminalSession(user.uid);
       setPassword("");
       toast.success(
-        `Connected to ${newSession.companyName || newSession.companyId} - select staff to continue`,
+        t("connector.connectedTo", { name: newSession.companyName || newSession.companyId }),
       );
     } catch (err) {
       toast.error(describeSignInError(err));
@@ -58,7 +60,7 @@ export function AccountSection() {
   async function onSignOut() {
     try {
       await endTerminalSession();
-      toast.success("Signed out of the terminal account");
+      toast.success(t("connector.signedOut"));
     } catch (err) {
       toast.error(describeSignInError(err));
     }
@@ -69,7 +71,7 @@ export function AccountSection() {
       await endTerminalSession();
       await clearConnector();
       setDisconnectOpen(false);
-      toast.success("Connector removed. Restart to drop back to build config.");
+      toast.success(t("connector.removedRestart"));
     } catch (err) {
       toast.error(describeSignInError(err));
     }
@@ -77,32 +79,32 @@ export function AccountSection() {
 
   return (
     <div className={SECTION_CARD}>
-      <h2 className="text-lg font-bold text-gray-900 mb-4">Terminal Account</h2>
+      <h2 className="text-lg font-bold text-gray-900 mb-4">{t("connector.terminalTitle")}</h2>
 
       <div className="space-y-3 text-sm mb-4">
         <div className="flex items-center justify-between gap-3">
-          <span className="text-gray-500">Backend</span>
+          <span className="text-gray-500">{t("connector.backend")}</span>
           <span className="font-bold text-gray-800">
             {configSource() === "connector"
-              ? "Saved connector"
+              ? t("connector.savedConnector")
               : configSource() === "env"
-                ? "Build config (.env)"
-                : "Not configured"}
+                ? t("connector.buildConfig")
+                : t("connector.notConfigured")}
           </span>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-gray-500">Session</span>
+          <span className="text-gray-500">{t("connector.session")}</span>
           <span className="font-bold text-gray-800">
             {signedInOnline
-              ? `Online · ${session?.companyName || session?.companyId}`
+              ? t("connector.online", { name: session?.companyName || session?.companyId || "" })
               : session
-                ? "Offline dev session"
-                : "No session"}
+                ? t("connector.offlineSession")
+                : t("connector.noSession")}
           </span>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-gray-500">Account</span>
-          <span className="font-bold text-gray-800 truncate">{accountEmail ?? "Not signed in"}</span>
+          <span className="text-gray-500">{t("connector.account")}</span>
+          <span className="font-bold text-gray-800 truncate">{accountEmail ?? t("connector.notSignedIn")}</span>
         </div>
       </div>
 
@@ -113,46 +115,45 @@ export function AccountSection() {
             onClick={() => void onSignOut()}
             className="h-auto px-4 py-2 rounded-lg font-bold flex items-center gap-2"
           >
-            <LogOut className="w-4 h-4" /> Sign out
+            <LogOut className="w-4 h-4" /> {t("connector.signOut")}
           </Button>
           <Button
             variant="ghost"
             onClick={() => setDisconnectOpen(true)}
             className="h-auto px-3 py-2 rounded-lg text-red-600 hover:bg-red-50 flex items-center gap-2"
           >
-            <Unplug className="w-4 h-4" /> Disconnect
+            <Unplug className="w-4 h-4" /> {t("connector.disconnect")}
           </Button>
         </div>
       ) : (
         <div className="space-y-3">
           <div className="grid md:grid-cols-2 gap-3">
             <div>
-              <label className={LABEL_CLASS}>Email</label>
+              <label className={LABEL_CLASS}>{t("connector.email")}</label>
               <input
                 type="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 disabled={!configured}
                 className={FIELD_CLASS}
-                placeholder="manager@restaurant.pr"
+                placeholder={t("connector.emailPh")}
               />
             </div>
             <div>
-              <label className={LABEL_CLASS}>Password</label>
+              <label className={LABEL_CLASS}>{t("connector.password")}</label>
               <input
                 type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 disabled={!configured}
                 className={FIELD_CLASS}
-                placeholder="Account password"
+                placeholder={t("connector.passwordPh")}
               />
             </div>
           </div>
           {!configured ? (
             <p className="text-xs text-amber-600">
-              No backend applied. Configure the Easy2Bill backend above and
-              restart the POS to apply it.
+              {t("connector.noBackend")}
             </p>
           ) : null}
           <div className="flex items-center gap-3 flex-wrap">
@@ -162,29 +163,27 @@ export function AccountSection() {
               className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50 flex items-center gap-2"
             >
               <LogIn className="w-4 h-4" />
-              {busy ? "Connecting." : "Connect"}
+              {busy ? t("connector.connecting") : t("connector.connect")}
             </Button>
             <Button
               variant="ghost"
               onClick={() => setDisconnectOpen(true)}
               className="h-auto px-3 py-2 rounded-lg text-red-600 hover:bg-red-50 flex items-center gap-2"
             >
-              <Unplug className="w-4 h-4" /> Disconnect
+              <Unplug className="w-4 h-4" /> {t("connector.disconnect")}
             </Button>
           </div>
           <p className="text-xs text-gray-400">
-            The password is used once to sign in; only the Firebase session
-            token persists on this terminal. Staff PINs remain the operator
-            identity layer.
+            {t("connector.passwordOnce")}
           </p>
         </div>
       )}
 
       <ConfirmDialog
         open={disconnectOpen}
-        title="Disconnect terminal?"
-        description="Signs out the terminal account and removes the saved connector. All local sales, tabs, and settings stay on this terminal."
-        confirmLabel="Disconnect"
+        title={t("connector.disconnectTitle")}
+        description={t("connector.disconnectDesc")}
+        confirmLabel={t("connector.disconnect")}
         destructive
         onOpenChange={setDisconnectOpen}
         onConfirm={() => void onDisconnect()}

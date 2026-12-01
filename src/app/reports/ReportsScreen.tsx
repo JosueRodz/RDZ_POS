@@ -14,16 +14,33 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, type DictKey } from "@/lib/i18n";
 import { formatMoney } from "@/lib/money";
+import { formatDateTime } from "@/lib/format/date";
+import { useSettings } from "@/store/settings";
+import {
+  bucketRangeDays,
+  cogsForRange,
+  closingBefore,
+  costInBucket,
+  purchasesBySupplier,
+  topWasted,
+} from "@/lib/reports/costs";
+import { buildOrderList } from "@/lib/inventory/order";
+import { theoreticalUsage } from "@/lib/inventory/recipe";
+import { salesToRows, toCsvContent } from "@/lib/reports/csv";
 import { enqueueReceipt } from "@/lib/print/kitchen";
-import { pos } from "@/lib/tauri";
+import { isTauri, pos } from "@/lib/tauri";
 import type {
   CartLine,
+  InventoryCount,
+  InventoryItem,
+  InventoryValuation,
   InvoiceLink,
   PaymentType,
   SaleRecord,
   StaffRecord,
+  StockMovement,
 } from "@/lib/types";
 import { useSession } from "@/store/session";
 
@@ -55,31 +72,31 @@ type StaffPerformance = {
   revenueCents: number;
 };
 
-const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
-  { key: "today", label: "Today" },
-  { key: "7d", label: "7 days" },
-  { key: "30d", label: "30 days" },
-  { key: "month", label: "This month" },
+const RANGE_OPTIONS: { key: RangeKey; label: DictKey }[] = [
+  { key: "today", label: "reports.today" },
+  { key: "7d", label: "reports.last7" },
+  { key: "30d", label: "reports.last30" },
+  { key: "month", label: "reports.thisMonth" },
 ];
 
 const PAYMENT_TYPES: PaymentType[] = ["cash", "card", "ath_movil"];
 
 const PAYMENT_META: Record<
   PaymentType,
-  { label: string; bar: string; chip: string }
+  { label: DictKey; bar: string; chip: string }
 > = {
   cash: {
-    label: "Cash",
+    label: "register.cash",
     bar: "bg-green-500",
     chip: "bg-green-50 text-green-700 border-green-100",
   },
   card: {
-    label: "Card",
+    label: "register.card",
     bar: "bg-blue-500",
     chip: "bg-blue-50 text-blue-700 border-blue-100",
   },
   ath_movil: {
-    label: "ATH Movil",
+    label: "register.ath",
     bar: "bg-orange-500",
     chip: "bg-orange-50 text-orange-700 border-orange-100",
   },
@@ -365,37 +382,37 @@ function createDemoSales(): SaleRecord[] {
   return sales;
 }
 
-function formatDateTime(value: string, locale: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value || "--";
-
-  return date.toLocaleString(locale === "es" ? "es" : "en", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 export function ReportsScreen() {
   const locale = useI18n((s) => s.locale);
+  const t = useI18n((s) => s.t);
   const session = useSession((s) => s.session);
+  const settings = useSettings((s) => s.settings);
   const money = (cents: number) => formatMoney(cents, locale);
   const [sales, setSales] = useState<SaleRecord[]>([]);
   const [staff, setStaff] = useState<StaffRecord[]>([]);
   const [range, setRange] = useState<RangeKey>("7d");
+  const [searchQuery, setSearchQuery] = useState("");
   const [isDemo, setIsDemo] = useState(true);
   const [loading, setLoading] = useState(true);
   const [invoiceLinks, setInvoiceLinks] = useState<Record<string, InvoiceLink>>(
     {},
   );
   const [receiptBusy, setReceiptBusy] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [reportTab, setReportTab] = useState<"ventas" | "costos">("ventas");
+  const [trendMode, setTrendMode] = useState<"ventas" | "costo" | "margen">("ventas");
+  const [stockItems, setStockItems] = useState<InventoryItem[]>([]);
+  const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [counts, setCounts] = useState<InventoryCount[]>([]);
+  const [valuationNow, setValuationNow] = useState<InventoryValuation | null>(null);
+  const [recipeMap, setRecipeMap] = useState<Record<string, import("@/lib/types").Recipe>>({});
+  const [catalogItems, setCatalogItems] = useState<import("@/lib/types").CatalogItem[]>([]);
 
   async function onPrintReceipt(sale: SaleRecord) {
     setReceiptBusy(sale.id);
     try {
       await enqueueReceipt({ sale, storeName: session?.companyName ?? "" });
-      toast.success("Receipt queued for printing");
+      toast.success(t("register.receiptQueued"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
@@ -407,10 +424,22 @@ export function ReportsScreen() {
     setLoading(true);
     const devMode = session?.devMode ?? false;
     try {
-      const [remoteSales, remoteStaff] = await Promise.all([
+      const [remoteSales, remoteStaff, stock, moves, countRows, valNow, recs, cat] = await Promise.all([
         pos.listSales(500),
         pos.listStaff(),
+        pos.listInventory(false).catch(() => [] as InventoryItem[]),
+        pos.listStockMovements(null, 1000).catch(() => [] as StockMovement[]),
+        pos.listInventoryCounts(60).catch(() => [] as InventoryCount[]),
+        pos.inventoryValuation().catch(() => null),
+        pos.listRecipes().catch(() => [] as import("@/lib/types").Recipe[]),
+        pos.listCatalog(false).catch(() => [] as import("@/lib/types").CatalogItem[]),
       ]);
+      setStockItems(stock);
+      setMovements(moves);
+      setCounts(countRows);
+      setValuationNow(valNow);
+      setRecipeMap(Object.fromEntries(recs.map((r) => [r.catalogItemId, r])));
+      setCatalogItems(cat);
       const useRealSales = remoteSales.length > 0;
       // Sample data is a dev-mode convenience only; online terminals show the
       // truth, even when that truth is an empty day.
@@ -487,12 +516,28 @@ export function ReportsScreen() {
     () => aggregateStaff(filteredSales, staffNames),
     [filteredSales, staffNames],
   );
+  const stockById = useMemo(() => Object.fromEntries(stockItems.map((i) => [i.id, i])), [stockItems]);
+  const searchedSales = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (q === "") return filteredSales;
+    return filteredSales.filter((sale) => {
+      const cashier = (staffNames.get(sale.staffId) ?? sale.staffId).toLowerCase();
+      const payment = sale.paymentType.toLowerCase();
+      const items = sale.items.map((line) => line.name.toLowerCase()).join(" ");
+      return (
+        sale.id.toLowerCase().includes(q) ||
+        cashier.includes(q) ||
+        payment.includes(q) ||
+        items.includes(q)
+      );
+    });
+  }, [filteredSales, searchQuery, staffNames]);
   const recentSales = useMemo(
     () =>
-      [...filteredSales]
+      [...searchedSales]
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, 8),
-    [filteredSales],
+    [searchedSales],
   );
   const paymentBreakdown = useMemo(() => {
     const total = Math.max(summary.revenueCents, 1);
@@ -514,26 +559,92 @@ export function ReportsScreen() {
   }, [filteredSales, summary.revenueCents]);
 
   const currentName = session?.staffName || session?.companyName || "RDZ POS";
+
+  // ---- Costos e inventario (Phase 1 data: no recipes needed) ----
+  const rangeMoves = useMemo(() => {
+    const startMs = rangeStart.getTime();
+    const endMs = now.getTime();
+    return movements.filter((m) => {
+      const at = new Date(m.createdAt).getTime();
+      return !Number.isNaN(at) && at >= startMs && at <= endMs;
+    });
+  }, [movements, rangeStart, now]);
+  const rangeStartIso = rangeStart.toISOString();
+  const nowIso = now.toISOString();
+  const countCloses = useMemo(
+    () => counts.map((c) => ({ periodEnd: c.periodEnd, closingValueCents: c.closingValueCents })),
+    [counts],
+  );
+  const openingCents = useMemo(() => closingBefore(countCloses, rangeStartIso), [countCloses, rangeStartIso]);
+  const closingCents = useMemo(() => {
+    const inRange = counts.filter((c) => c.periodEnd > rangeStartIso && c.periodEnd <= nowIso);
+    if (inRange.length > 0) {
+      return inRange.reduce((a, b) => (a.periodEnd > b.periodEnd ? a : b)).closingValueCents;
+    }
+    return valuationNow?.inventoryValueCents ?? 0;
+  }, [counts, rangeStartIso, nowIso, valuationNow]);
+  const rangePurchasesCents = useMemo(
+    () => rangeMoves.filter((m) => m.kind === "add").reduce((s, m) => s + Math.round(m.quantity * m.unitCostCents), 0),
+    [rangeMoves],
+  );
+  const rangeWasteCents = useMemo(
+    () => rangeMoves.filter((m) => m.kind === "waste").reduce((s, m) => s + Math.round(m.quantity * m.unitCostCents), 0),
+    [rangeMoves],
+  );
+  const cogsCents = useMemo(
+    () => cogsForRange({ openingCents, purchasesCents: rangePurchasesCents, closingCents, wasteCents: rangeWasteCents }),
+    [openingCents, rangePurchasesCents, closingCents, rangeWasteCents],
+  );
+  const foodCostPct = summary.revenueCents > 0 ? (cogsCents / summary.revenueCents) * 100 : 0;
+  const marginCents = summary.revenueCents - cogsCents;
+  const waste = useMemo(() => topWasted(rangeMoves.map((m) => ({ kind: m.kind, itemId: m.itemId, quantity: m.quantity, unit: m.unit, unitCostCents: m.unitCostCents }))), [rangeMoves]);
+  const wasteNames = useMemo(() => {
+    const names = new Map(stockItems.map((i) => [i.id, i.name]));
+    return waste.lines.map((l) => ({ ...l, name: names.get(l.itemId) ?? l.itemId, unit: stockItems.find((i) => i.id === l.itemId)?.unit ?? l.unit }));
+  }, [waste, stockItems]);
+  const purchases = useMemo(
+    () => purchasesBySupplier(rangeMoves.map((m) => ({ kind: m.kind, quantity: m.quantity, unitCostCents: m.unitCostCents, vendor: m.vendor ?? null }))),
+    [rangeMoves],
+  );
+  const lowStock = useMemo(() => buildOrderList(stockItems), [stockItems]);
+  const costBuckets = useMemo(() => {
+    const buckets = bucketRangeDays(range, now);
+    return buckets.map((b) => ({ ...b, revenue: 0, cost: costInBucket(rangeMoves, b.start, b.end) }));
+  }, [range, now, rangeMoves]);
+  // Align revenue per bucket with the existing sales trend labels.
+  const varianceTheoretical = useMemo(() => theoreticalUsage(filteredSales as unknown as { items: { catalogItemId: string; quantity: number }[] }[], recipeMap), [filteredSales, recipeMap]);
+
+  const costTrend = useMemo(() => {
+    const labels = trend.map((p) => p.label);
+    return costBuckets.map((b, i) => ({
+      label: b.label,
+      fullLabel: b.fullLabel,
+      revenue: trend[i]?.value ?? 0,
+      cost: b.cost,
+      margin: (trend[i]?.value ?? 0) - b.cost,
+      _key: labels[i] ?? b.label,
+    }));
+  }, [costBuckets, trend]);
   const maxTrendValue = Math.max(...trend.map((point) => point.value), 1);
   const rangeLabel =
-    RANGE_OPTIONS.find((option) => option.key === range)?.label ?? "7 days";
+    t(RANGE_OPTIONS.find((option) => option.key === range)?.label ?? "reports.last7");
   const kpiCards = [
     {
-      label: "Gross sales",
+      label: "reports.grossSales",
       value: money(summary.revenueCents),
       icon: DollarSign,
       tone: "bg-orange-50 text-orange-600",
       delta: deltaPercent(summary.revenueCents, previousSummary.revenueCents),
     },
     {
-      label: "Orders",
+      label: "reports.orders",
       value: String(summary.orders),
       icon: ShoppingBag,
       tone: "bg-blue-50 text-blue-600",
       delta: deltaPercent(summary.orders, previousSummary.orders),
     },
     {
-      label: "Average ticket",
+      label: "reports.avgTicket",
       value: money(summary.averageCents),
       icon: ReceiptText,
       tone: "bg-violet-50 text-violet-600",
@@ -543,7 +654,7 @@ export function ReportsScreen() {
       ),
     },
     {
-      label: "Items sold",
+      label: "reports.itemsSold",
       value: String(summary.items),
       icon: Package,
       tone: "bg-green-50 text-green-600",
@@ -551,59 +662,163 @@ export function ReportsScreen() {
     },
   ];
 
-  const exportCsv = () => {
-    if (filteredSales.length === 0) return;
-
-    const header = [
-      "Order",
-      "Date",
-      "Cashier",
-      "Payment",
-      "Items",
-      "Subtotal",
-      "Tax",
-      "Tip",
-      "Total",
-    ];
-    const rows = filteredSales.map((sale) => {
-      const itemCount = sale.items.reduce(
-        (total, line) => total + line.quantity,
-        0,
-      );
-      const taxCents = sale.taxes.reduce(
-        (total, tax) => total + tax.amountCents,
-        0,
-      );
-      return [
-        sale.id,
-        sale.createdAt,
-        staffNames.get(sale.staffId) ?? sale.staffId,
-        PAYMENT_META[sale.paymentType].label,
-        itemCount,
-        (sale.subtotalCents / 100).toFixed(2),
-        (taxCents / 100).toFixed(2),
-        (sale.tipCents / 100).toFixed(2),
-        (sale.totalCents / 100).toFixed(2),
+  const exportCsv = async () => {
+    if (exporting) return;
+    if (searchedSales.length === 0) {
+      toast.info(t("reports.nothingToExport"));
+      return;
+    }
+    setExporting(true);
+    try {
+      const header = [
+        t("reports.order"),
+        t("reports.date"),
+        t("reports.cashier"),
+        t("reports.payment"),
+        t("reports.items"),
+        t("reports.itemDetails"),
+        t("register.subtotal"),
+        t("reports.taxBreakdown"),
+        t("reports.taxTotal"),
+        t("register.tip"),
+        t("reports.total"),
+        t("reports.invoiceStatus"),
+        t("reports.invoiceId"),
+        t("reports.tab"),
       ];
-    });
-    const csv = [header, ...rows]
-      .map((row) =>
-        row
-          .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
-          .join(","),
-      )
-      .join("\n");
-    const url = URL.createObjectURL(
-      new Blob([csv], { type: "text/csv;charset=utf-8;" }),
-    );
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `rdz-sales-${range}.csv`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
-    toast.success("Sales report exported");
+      const rows = salesToRows(searchedSales, {
+        cashierName: (sale) => staffNames.get(sale.staffId) ?? sale.staffId,
+        paymentLabel: (sale) => t(PAYMENT_META[sale.paymentType].label),
+        invoiceLink: (sale) => invoiceLinks[sale.id],
+        invoiceStatus: (sale, link) => {
+          if (link) return t("reports.invoiced");
+          if (!sale.id.startsWith("demo-")) return t("reports.pendingClose");
+          return t("reports.sampleData");
+        },
+      });
+      const csv = "\uFEFF" + toCsvContent([header, ...rows]);
+      const day = new Date().toISOString().slice(0, 10);
+      const fileName = `rdz-sales-${day}-${range}.csv`;
+      if (isTauri()) {
+        const { save } = await import("@tauri-apps/plugin-dialog");
+        let path: string | null;
+        try {
+          path = await save({
+            title: t("reports.exportCsv"),
+            defaultPath: fileName,
+            filters: [{ name: "CSV", extensions: ["csv"] }],
+          });
+        } catch (err) {
+          throw new Error(
+            `Save dialog failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+        if (!path) {
+          toast.info(t("reports.exportCancelled"));
+          return;
+        }
+        if (!path.toLowerCase().endsWith(".csv")) path += ".csv";
+        const short = path.split(/[/\\]/).pop() ?? fileName;
+        toast.info(`Writing ${short}...`);
+        let bytes: number;
+        try {
+          bytes = await pos.saveTextFile(path, csv);
+        } catch (err) {
+          throw new Error(
+            `Write failed (${path}): ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+        toast.success(t("reports.exportedTo", { file: `${short} (${bytes} B)` }));
+      } else {
+        const url = URL.createObjectURL(
+          new Blob([csv], { type: "text/csv;charset=utf-8;" }),
+        );
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = fileName;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+        toast.success(t("reports.exported"));
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const exportCostCsv = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const header = [t("reports.csvSection"), t("reports.csvDetail"), t("reports.csvAmount")];
+      const rows: string[][] = [
+        [t("reports.csvSummary"), t("reports.grossSales"), (summary.revenueCents / 100).toFixed(2)],
+        [t("reports.csvSummary"), t("reports.cogs"), (cogsCents / 100).toFixed(2)],
+        [t("reports.csvSummary"), t("reports.foodCostPct"), `${foodCostPct.toFixed(1)}%`],
+        [t("reports.csvSummary"), t("reports.grossMargin"), (marginCents / 100).toFixed(2)],
+        [t("reports.csvSummary"), t("reports.inventoryValueNow"), ((valuationNow?.inventoryValueCents ?? 0) / 100).toFixed(2)],
+        ...wasteNames.slice(0, 10).map((w) => [
+          t("reports.wastePanel"),
+          `${w.name} (${w.quantity} ${w.unit})`,
+          (w.valueCents / 100).toFixed(2),
+        ]),
+        ...lowStock
+          .flatMap((g) => g.lines.map((l) => ({ group: g.supplier, line: l })))
+          .slice(0, 10)
+          .map(({ line: l }) => [
+            t("reports.lowStockPanel"),
+            `${l.name} (${t("catalog.onHandPar", { onHand: l.onHand, par: l.par, unit: l.unit })})`,
+            `${l.suggested} ${l.unit}`,
+          ]),
+        ...purchases.suppliers.map((s) => [
+          t("reports.purchasesPanel"),
+          `${s.vendor ?? t("reports.noVendor")} (${s.lines})`,
+          (s.valueCents / 100).toFixed(2),
+        ]),
+      ];
+      const csv = "﻿" + toCsvContent([header, ...rows]);
+      const day = new Date().toISOString().slice(0, 10);
+      const fileName = `rdz-costs-${day}-${range}.csv`;
+      if (isTauri()) {
+        const { save } = await import("@tauri-apps/plugin-dialog");
+        let path: string | null;
+        try {
+          path = await save({
+            title: t("reports.exportCostCsv"),
+            defaultPath: fileName,
+            filters: [{ name: "CSV", extensions: ["csv"] }],
+          });
+        } catch (err) {
+          throw new Error(`Save dialog failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        if (!path) {
+          toast.info(t("reports.exportCancelled"));
+          return;
+        }
+        if (!path.toLowerCase().endsWith(".csv")) path += ".csv";
+        const short = path.split(/[/\\]/).pop() ?? fileName;
+        toast.info(`Writing ${short}...`);
+        const bytes = await pos.saveTextFile(path, csv);
+        toast.success(t("reports.exportedTo", { file: `${short} (${bytes} B)` }));
+      } else {
+        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = fileName;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+        toast.success(t("reports.costExported"));
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -614,7 +829,9 @@ export function ReportsScreen() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5" />
             <Input
               type="text"
-              placeholder="Search reports..."
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder={t("reports.searchPlaceholder")}
               className="w-full pl-10 pr-4 py-2 bg-gray-100 border border-transparent rounded-lg focus:bg-white focus:border-orange-300 transition-all outline-none"
             />
           </div>
@@ -639,7 +856,7 @@ export function ReportsScreen() {
                 {currentName}
               </span>
               <span className="text-[10px] text-gray-400 uppercase tracking-wider font-medium mt-0.5">
-                Cashier
+                {t("reports.cashier")}
               </span>
             </div>
           </div>
@@ -652,7 +869,7 @@ export function ReportsScreen() {
             <div>
               <div className="flex flex-wrap items-center gap-3">
                 <h1 className="text-2xl font-extrabold text-gray-900">
-                  Reports & Analytics
+                  {t("reports.title")}
                 </h1>
                 <span
                   className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${
@@ -661,15 +878,36 @@ export function ReportsScreen() {
                       : "border-green-100 bg-green-50 text-green-700"
                   }`}
                 >
-                  {isDemo ? "Sample data" : "Local sales"}
+                  {isDemo ? t("reports.sampleData") : t("reports.localSales")}
                 </span>
               </div>
               <p className="mt-1 text-sm text-gray-400">
-                Sales performance for {rangeLabel.toLowerCase()}.
+                {t("reports.salesPerformanceFor", { period: rangeLabel.toLowerCase() })}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
+                {(
+                  [
+                    { key: "ventas", label: "reports.ventasTab" },
+                    { key: "costos", label: "reports.costosTab" },
+                  ] as const
+                ).map((tab) => (
+                  <Button
+                    key={tab.key}
+                    variant="ghost"
+                    onClick={() => setReportTab(tab.key)}
+                    className={`h-auto rounded-lg px-3 py-1.5 text-xs font-bold ${
+                      reportTab === tab.key
+                        ? "bg-orange-500 text-white hover:bg-orange-600 hover:text-white"
+                        : "text-gray-500 hover:bg-gray-50 hover:text-gray-800"
+                    }`}
+                  >
+                    {t(tab.label)}
+                  </Button>
+                ))}
+              </div>
               <div className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
                 {RANGE_OPTIONS.map((option) => (
                   <Button
@@ -682,21 +920,29 @@ export function ReportsScreen() {
                         : "text-gray-500 hover:bg-gray-50 hover:text-gray-800"
                     }`}
                   >
-                    {option.label}
+                    {t(option.label)}
                   </Button>
                 ))}
               </div>
               <Button
                 variant="ghost"
-                onClick={exportCsv}
-                disabled={filteredSales.length === 0}
+                onClick={() => void exportCsv()}
+                disabled={exporting}
+                title={
+                  searchedSales.length === 0
+                    ? t("reports.nothingToExport")
+                    : t("reports.exportCsv")
+                }
                 className="h-auto rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-bold text-gray-700 shadow-sm hover:bg-gray-50"
               >
-                <Download className="w-4 h-4" /> Export CSV
+                <Download className="w-4 h-4" />{" "}
+                {exporting ? t("settings.exporting") : t("reports.exportCsv")}
               </Button>
             </div>
           </div>
 
+          {reportTab === "ventas" ? (
+          <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {kpiCards.map(({ label, value, icon: Icon, tone, delta }) => (
               <div
@@ -706,7 +952,7 @@ export function ReportsScreen() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
-                      {label}
+                      {t(label as DictKey)}
                     </p>
                     <p className="mt-2 text-2xl font-extrabold text-gray-900">
                       {value}
@@ -720,7 +966,7 @@ export function ReportsScreen() {
                 </div>
                 <div className="mt-4 flex items-center gap-1 text-xs">
                   {delta === null ? (
-                    <span className="text-gray-400">No previous data</span>
+                    <span className="text-gray-400">{t("reports.noPrevious")}</span>
                   ) : (
                     <>
                       <span
@@ -735,7 +981,7 @@ export function ReportsScreen() {
                         )}
                         {Math.abs(delta).toFixed(1)}%
                       </span>
-                      <span className="text-gray-400">vs previous period</span>
+                      <span className="text-gray-400">{t("reports.vsPrevious")}</span>
                     </>
                   )}
                 </div>
@@ -748,10 +994,10 @@ export function ReportsScreen() {
               <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold text-gray-900">
-                    Sales trend
+                    {t("reports.salesTrend")}
                   </h2>
                   <p className="text-xs text-gray-400">
-                    Revenue grouped by {range === "today" ? "time of day" : "day"}.
+                    {t("reports.revenueGrouped", { group: range === "today" ? t("reports.timeOfDay") : t("reports.day") })}
                   </p>
                 </div>
                 <div className="text-right">
@@ -810,10 +1056,10 @@ export function ReportsScreen() {
             <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
               <div className="mb-5">
                 <h2 className="text-lg font-bold text-gray-900">
-                  Payment mix
+                  {t("reports.paymentMix")}
                 </h2>
                 <p className="text-xs text-gray-400">
-                  How customers paid in this period.
+                  {t("reports.paymentHow")}
                 </p>
               </div>
 
@@ -825,7 +1071,7 @@ export function ReportsScreen() {
                       <div className="mb-1.5 flex items-center justify-between gap-2">
                         <div>
                           <p className="text-sm font-bold text-gray-800">
-                            {meta.label}
+                            {t(meta.label)}
                           </p>
                           <p className="text-[10px] text-gray-400">
                             {orders} orders
@@ -853,7 +1099,7 @@ export function ReportsScreen() {
 
               <div className="mt-6 rounded-xl border border-orange-100 bg-orange-50/60 p-4">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-orange-600">
-                  Total collected
+                  {t("reports.totalCollected")}
                 </p>
                 <p className="mt-1 text-xl font-extrabold text-gray-900">
                   {money(summary.revenueCents)}
@@ -867,17 +1113,17 @@ export function ReportsScreen() {
               <div className="mb-4 flex items-center justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold text-gray-900">
-                    Top-selling items
+                    {t("reports.topSelling")}
                   </h2>
                   <p className="text-xs text-gray-400">
-                    Ranked by revenue in this period.
+                    {t("reports.rankedByRevenue")}
                   </p>
                 </div>
                 <CalendarDays className="h-5 w-5 text-gray-300" />
               </div>
 
               {topItems.length === 0 ? (
-                <EmptyPanel label="No item sales in this period." />
+                <EmptyPanel label={t("reports.emptyItems")} />
               ) : (
                 <div className="divide-y divide-gray-100">
                   {topItems.map((item, index) => {
@@ -914,6 +1160,24 @@ export function ReportsScreen() {
                             <span className="shrink-0 text-[10px] text-gray-400">
                               {item.quantity} sold
                             </span>
+                            {(() => {
+                              const cat = catalogItems.find((c) => c.name === item.name);
+                              const recipe = cat ? recipeMap[cat.id] : undefined;
+                              if (!recipe || recipe.lines.length === 0) return null;
+                              let cost: number | null = 0;
+                              for (const l of recipe.lines) {
+                                const st = stockById[l.stockItemId];
+                                if (!st) { cost = null; break; }
+                                cost! += Math.round(l.quantity * st.unitCostCents);
+                              }
+                              if (cost === null) return null;
+                              const margin = Math.round(item.revenueCents / Math.max(item.quantity,1) - cost);
+                              return (
+                                <span className="shrink-0 text-[10px] font-bold text-emerald-600">
+                                  {cost !== null ? `cost ${money(cost)} · margin ${money(margin)}` : ""}
+                                </span>
+                              );
+                            })()}
                           </div>
                         </div>
                       </div>
@@ -926,15 +1190,15 @@ export function ReportsScreen() {
             <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
               <div className="mb-4">
                 <h2 className="text-lg font-bold text-gray-900">
-                  Staff performance
+                  {t("reports.staffPerformance")}
                 </h2>
                 <p className="text-xs text-gray-400">
-                  Sales handled by each staff member.
+                  {t("reports.staffHow")}
                 </p>
               </div>
 
               {staffPerformance.length === 0 ? (
-                <EmptyPanel label="No staff sales in this period." />
+                <EmptyPanel label={t("reports.emptyStaff")} />
               ) : (
                 <div className="divide-y divide-gray-100">
                   {staffPerformance.map((member) => (
@@ -973,32 +1237,32 @@ export function ReportsScreen() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-5">
               <div>
                 <h2 className="text-lg font-bold text-gray-900">
-                  Recent transactions
+                  {t("reports.recentTransactions")}
                 </h2>
                 <p className="text-xs text-gray-400">
-                  Latest sales within the selected period.
+                  {t("reports.latestWithin")}
                 </p>
               </div>
               <span className="rounded-full bg-gray-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                {filteredSales.length} total
+                {searchedSales.length} total
               </span>
             </div>
 
             {recentSales.length === 0 ? (
-              <EmptyPanel label="No transactions in this period." />
+              <EmptyPanel label={t("reports.emptyTransactions")} />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[920px] text-sm">
                   <thead>
                     <tr className="border-b border-gray-100 bg-gray-50/70 text-left text-[10px] uppercase tracking-wider text-gray-400">
-                      <th className="px-5 py-3 font-bold">Order</th>
-                      <th className="px-4 py-3 font-bold">Date & time</th>
-                      <th className="px-4 py-3 font-bold">Cashier</th>
-                      <th className="px-4 py-3 font-bold">Payment</th>
-                      <th className="px-4 py-3 font-bold">Items</th>
-                      <th className="px-4 py-3 text-right font-bold">Total</th>
+                      <th className="px-5 py-3 font-bold">{t("reports.order")}</th>
+                      <th className="px-4 py-3 font-bold">{t("reports.dateTime")}</th>
+                      <th className="px-4 py-3 font-bold">{t("reports.cashier")}</th>
+                      <th className="px-4 py-3 font-bold">{t("reports.payment")}</th>
+                      <th className="px-4 py-3 font-bold">{t("reports.items")}</th>
+                      <th className="px-4 py-3 text-right font-bold">{t("reports.total")}</th>
                       <th className="px-5 py-3 text-right font-bold">
-                        Status
+                        {t("reports.status")}
                       </th>
                     </tr>
                   </thead>
@@ -1020,7 +1284,7 @@ export function ReportsScreen() {
                             {sale.id.slice(0, 8)}
                           </td>
                           <td className="px-4 py-3 text-gray-500">
-                            {formatDateTime(sale.createdAt, locale)}
+                            {formatDateTime(sale.createdAt, settings.dateFormat, locale)}
                           </td>
                           <td className="px-4 py-3 text-gray-600">
                             {staffNames.get(sale.staffId) ??
@@ -1032,7 +1296,7 @@ export function ReportsScreen() {
                                 PAYMENT_META[sale.paymentType].chip
                               }`}
                             >
-                              {PAYMENT_META[sale.paymentType].label}
+                              {t(PAYMENT_META[sale.paymentType].label)}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-gray-600">
@@ -1045,18 +1309,18 @@ export function ReportsScreen() {
                             <div className="flex items-center justify-end gap-2">
                               {invoice ? (
                                 <span className="inline-flex rounded-full bg-green-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-green-700">
-                                  Invoiced
+                                  {t("reports.invoiced")}
                                 </span>
                               ) : isRealSale ? (
                                 <span
                                   className="inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-600"
-                                  title="Included in the daily invoice when the register closes"
+                                  title={t("reports.includedDailyInvoice")}
                                 >
-                                  Pending close
+                                  {t("reports.pendingClose")}
                                 </span>
                               ) : (
                                 <span className="inline-flex rounded-full bg-gray-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                                  Completed
+                                  {t("reports.completed")}
                                 </span>
                               )}
                               {isRealSale ? (
@@ -1065,10 +1329,10 @@ export function ReportsScreen() {
                                   disabled={receiptBusy === sale.id}
                                   onClick={() => void onPrintReceipt(sale)}
                                   className="h-auto rounded-lg border-gray-200 px-2 py-1 text-[10px] font-bold text-gray-600 hover:bg-gray-50 flex items-center gap-1"
-                                  title="Print a customer receipt"
+                                  title={t("reports.printReceipt")}
                                 >
                                   <ReceiptText className="w-3.5 h-3.5" />
-                                  {receiptBusy === sale.id ? "..." : "Receipt"}
+                                  {receiptBusy === sale.id ? "..." : t("reports.receipt")}
                                 </Button>
                               ) : null}
                             </div>
@@ -1081,6 +1345,240 @@ export function ReportsScreen() {
               </div>
             )}
           </div>
+          </div>
+          ) : (
+            <CostosPanel
+              t={t}
+              money={money}
+              cogsCents={cogsCents}
+              foodCostPct={foodCostPct}
+              marginCents={marginCents}
+              inventoryValueCents={valuationNow?.inventoryValueCents ?? 0}
+              trend={costTrend}
+              trendMode={trendMode}
+              onTrendMode={setTrendMode}
+              waste={waste}
+              wasteNames={wasteNames}
+              purchases={purchases}
+              varianceMap={varianceTheoretical}
+              stockById={stockById}
+              lowStock={lowStock}
+              onExport={() => void exportCostCsv()}
+              exporting={exporting}
+            />
+          )}
+          </div>
+        </div>
+      </div>
+  );
+}
+
+function CostosPanel(props: {
+  t: (key: DictKey, vars?: Record<string, string | number>) => string;
+  money: (cents: number) => string;
+  cogsCents: number;
+  foodCostPct: number;
+  marginCents: number;
+  inventoryValueCents: number;
+  trend: { label: string; fullLabel: string; revenue: number; cost: number; margin: number }[];
+  trendMode: "ventas" | "costo" | "margen";
+  onTrendMode: (mode: "ventas" | "costo" | "margen") => void;
+  waste: { totalCents: number };
+  wasteNames: { name: string; quantity: number; unit: string; valueCents: number }[];
+  purchases: { totalCents: number; suppliers: { vendor: string | null; valueCents: number; lines: number }[] };
+  varianceMap: Record<string, number>;
+  stockById: Record<string, import("@/lib/types").InventoryItem>;
+  lowStock: { supplier: string | null; lines: { itemId: string; name: string; unit: string; onHand: number; par: number; suggested: number }[] }[];
+  onExport: () => void;
+  exporting: boolean;
+}) {
+  const {
+    t, money, cogsCents, foodCostPct, marginCents, inventoryValueCents,
+    trend, trendMode, onTrendMode, waste, wasteNames,
+    purchases, varianceMap, stockById, lowStock, onExport, exporting,
+  } = props;
+  const wasteTotalCents = waste.totalCents;
+  const wasteLines = wasteNames;
+  const purchasesTotalCents = purchases.totalCents;
+  const purchasesSuppliers = purchases.suppliers;
+  const lowStockGroups = lowStock;
+  const activeValue = (p: { revenue: number; cost: number; margin: number }) =>
+    trendMode === "ventas" ? p.revenue : trendMode === "costo" ? p.cost : p.margin;
+  const maxTrend = Math.max(...trend.map((p) => Math.abs(activeValue(p))), 1);
+  const cards = [
+    { label: "reports.cogs", value: money(cogsCents), sub: t("reports.cogsHint") },
+    { label: "reports.foodCostPct", value: `${foodCostPct.toFixed(1)}%`, sub: `${t("reports.cogs")} / ${t("reports.grossSales")}` },
+    { label: "reports.grossMargin", value: money(marginCents), sub: `${t("reports.grossSales")} − ${t("reports.cogs")}` },
+    { label: "reports.inventoryValueNow", value: money(inventoryValueCents), sub: t("reports.localSales") },
+  ];
+  return (
+    <div className="space-y-6">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={onExport}
+          disabled={exporting}
+          className="h-auto rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-bold text-gray-700 shadow-sm hover:bg-gray-50 disabled:opacity-50"
+        >
+          <Download className="w-4 h-4 inline mr-1" />
+          {exporting ? t("settings.exporting") : t("reports.exportCostCsv")}
+        </button>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {cards.map(({ label, value, sub }) => (
+          <div key={label} className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wider text-gray-400">{t(label as DictKey)}</p>
+            <p className="mt-2 text-2xl font-extrabold text-gray-900">{value}</p>
+            <p className="mt-4 text-xs text-gray-400">{sub}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900">{t("reports.salesTrend")}</h2>
+            <p className="text-xs text-gray-400">{t("reports.paymentHow")}</p>
+          </div>
+          <div className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
+            {(
+              [
+                { key: "ventas", label: "reports.trendVentas" },
+                { key: "costo", label: "reports.trendCosto" },
+                { key: "margen", label: "reports.trendMargen" },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                onClick={() => onTrendMode(option.key)}
+                className={`h-auto rounded-lg px-3 py-1.5 text-xs font-bold ${
+                  trendMode === option.key
+                    ? "bg-orange-500 text-white hover:bg-orange-600 hover:text-white"
+                    : "text-gray-500 hover:bg-gray-50 hover:text-gray-800"
+                }`}
+              >
+                {t(option.label)}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex h-52 items-end gap-1.5">
+          {trend.map((point, index) => {
+            const value = activeValue(point);
+            const height = Math.abs(value) > 0 ? Math.max(6, (Math.abs(value) / maxTrend) * 100) : 2;
+            return (
+              <div
+                key={`${point.label}-${index}`}
+                className="group flex h-full min-w-0 flex-1 items-end"
+                title={`${point.fullLabel}: ${money(Math.round(value))}`}
+              >
+                <div
+                  className={`w-full rounded-t-md transition-colors ${
+                    trendMode === "margen" && value < 0
+                      ? "bg-linear-to-t from-red-500 to-red-300"
+                      : trendMode === "costo"
+                        ? "bg-linear-to-t from-amber-500 to-amber-300"
+                        : "bg-linear-to-t from-orange-500 to-orange-300"
+                  }`}
+                  style={{ height: `${height}%` }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-3">
+        <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h2 className="text-lg font-bold text-gray-900">{t("reports.wastePanel")}</h2>
+          <p className="text-xs text-gray-400">{t("reports.wasteHint")}</p>
+          <p className="mt-2 text-xl font-extrabold text-red-600">{money(wasteTotalCents)}</p>
+          {wasteLines.length === 0 ? (
+            <p className="mt-3 text-sm text-gray-400">{t("reports.noWaste")}</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-gray-100">
+              {wasteLines.slice(0, 5).map((w) => (
+                <li key={w.name} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <span className="truncate font-medium text-gray-800">
+                    {w.name} <span className="text-xs text-gray-400">· {w.quantity} {w.unit}</span>
+                  </span>
+                  <span className="shrink-0 font-bold text-gray-900">{money(w.valueCents)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h2 className="text-lg font-bold text-gray-900">{t("reports.lowStockPanel")}</h2>
+          <p className="text-xs text-gray-400">{t("reports.lowStockHint")}</p>
+          {lowStockGroups.length === 0 ? (
+            <p className="mt-3 text-sm text-gray-400">{t("catalog.orderEmpty")}</p>
+          ) : (
+            <ul className="mt-3 max-h-64 space-y-3 overflow-y-auto">
+              {lowStockGroups.slice(0, 3).map((group) => (
+                <li key={group.supplier ?? "-"}>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                    {group.supplier ?? t("reports.noVendor")}
+                  </p>
+                  <ul className="divide-y divide-gray-100">
+                    {group.lines.slice(0, 6).map((l) => (
+                      <li key={l.itemId} className="flex items-center justify-between gap-3 py-1.5 text-sm">
+                        <span className="truncate text-gray-700">
+                          {l.name} <span className="text-xs text-gray-400">· {l.onHand}/{l.par} {l.unit}</span>
+                        </span>
+                        <span className="shrink-0 rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-orange-700">
+                          +{l.suggested} {l.unit}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h2 className="text-lg font-bold text-gray-900">Variance · theoretical vs stock</h2>
+          <p className="text-xs text-gray-400">Theoretical usage from recipes in this period.</p>
+          {Object.keys(varianceMap).length === 0 ? (
+            <p className="mt-3 text-sm text-gray-400">No recipe usage in this period.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-gray-100">
+              {Object.entries(varianceMap).slice(0,5).map(([id, qty]) => {
+                const st = stockById[id];
+                return (
+                  <li key={id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                    <span className="truncate font-medium text-gray-800">{st?.name ?? id}</span>
+                    <span className="shrink-0 text-gray-600">{qty.toFixed(2)} {st?.unit ?? ""}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h2 className="text-lg font-bold text-gray-900">{t("reports.purchasesPanel")}</h2>
+          <p className="text-xs text-gray-400">{t("reports.purchasesHint")}</p>
+          <p className="mt-2 text-xl font-extrabold text-gray-900">{money(purchasesTotalCents)}</p>
+          {purchasesSuppliers.length === 0 ? (
+            <p className="mt-3 text-sm text-gray-400">{t("reports.noPurchases")}</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-gray-100">
+              {purchasesSuppliers.slice(0, 5).map((s) => (
+                <li key={s.vendor ?? "-"} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <span className="truncate font-medium text-gray-800">
+                    {s.vendor ?? t("reports.noVendor")}{" "}
+                    <span className="text-xs text-gray-400">· {s.lines}</span>
+                  </span>
+                  <span className="shrink-0 font-bold text-gray-900">{money(s.valueCents)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
     </div>

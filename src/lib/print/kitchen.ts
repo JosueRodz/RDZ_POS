@@ -95,7 +95,12 @@ const PAYMENT_LABEL: Record<string, string> = {
 /** Render + enqueue a receipt from a fully-built ReceiptInput. */
 async function printReceipt(data: ReceiptInput, refId: string | null): Promise<string> {
   const templates = await loadTemplates();
-  const job = await pos.enqueuePrintJob("receipt", receiptText(data, templates.receipt), refId);
+  const body = receiptText(data, templates.receipt);
+  // Sentinel first line: the Rust renderer strips it and prints the logo
+  // bitmap instead (skipped silently when unsupported or asset-less).
+  // Kitchen and Z tickets never carry it (no logo, per design).
+  const text = templates.receipt.logo ? `\u0001RDZ-LOGO\u0001\n${body}` : body;
+  const job = await pos.enqueuePrintJob("receipt", text, refId);
   nudgePrintWorker();
   return job.id;
 }
@@ -107,7 +112,10 @@ export interface ReceiptInputData {
 
 export async function enqueueReceipt(input: ReceiptInputData): Promise<string> {
   const { sale, storeName } = input;
-  const cashierName = await resolveStaffName(sale.staffId);
+  const [cashierName, link] = await Promise.all([
+    resolveStaffName(sale.staffId),
+    pos.getInvoiceLink(sale.id).catch(() => null),
+  ]);
   const date = new Date(sale.createdAt);
   const data: ReceiptInput = {
     storeName,
@@ -120,6 +128,9 @@ export async function enqueueReceipt(input: ReceiptInputData): Promise<string> {
     taxes: sale.taxes,
     tipCents: sale.tipCents,
     totalCents: sale.totalCents,
+    // Present only on reprints of already-closed sales; at pay time the
+    // Daily Summary Invoice does not exist yet (§5.4).
+    invoiceId: link?.invoiceId ?? null,
   };
   return printReceipt(data, sale.id);
 }
@@ -204,3 +215,5 @@ export async function enqueueZReport(input: ZReportInput): Promise<string> {
 export function hasUnfiredLines(tab: TabRecord | null, lines: CartLine[]): boolean {
   return tab !== null && isOpenTab(tab) && unfiredLines(lines).length > 0;
 }
+
+

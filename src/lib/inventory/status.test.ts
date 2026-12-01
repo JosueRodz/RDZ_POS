@@ -11,6 +11,7 @@ function item(quantity: number, minThreshold: number): InventoryItem {
     minThreshold,
     active: true,
     unitCostCents: 0,
+    parLevel: 0,
     createdAt: 0,
     updatedAt: 0,
   };

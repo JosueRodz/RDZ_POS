@@ -5,7 +5,7 @@ use tauri::State;
 use crate::db::DbState;
 use crate::models::{InvoiceLink, SaleRecord};
 
-use crate::commands::sales::{get_sale_conn, line_payload};
+use crate::commands::sales::{cents_to_decimal, get_sale_conn, line_payload};
 use crate::commands::kv::{kv_get_conn, kv_set_conn};
 use super::outbox::enqueue_conn;
 
@@ -117,10 +117,6 @@ pub fn next_invoice_seq_conn(conn: &Connection, date_key: &str) -> Result<i64, S
     let next_value = next.to_string();
     kv_set_conn(conn, kv_key.as_str(), next_value.as_str())?;
     Ok(next)
-}
-
-pub fn cents_to_decimal(cents: i64) -> f64 {
-    cents as f64 / 100.0
 }
 
 pub fn invoice_firestore_payload(

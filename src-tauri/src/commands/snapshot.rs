@@ -5,8 +5,8 @@ use tauri::State;
 
 use crate::db::DbState;
 use crate::models::{
-    CatalogItem, CartLine, Category, CloseoutRecord, InvoiceLink, InventoryItem, ReversalRecord,
-    ReservationRecord, SaleRecord, StaffRecord, StockMovement, TabRecord,
+    CatalogItem, CatalogStockLink, CartLine, Category, CloseoutRecord, InvoiceLink, InventoryItem,
+    Recipe, ReversalRecord, ReservationRecord, SaleRecord, StaffRecord, StockMovement, TabRecord,
 };
 
 use super::catalog::list_catalog_conn;
@@ -31,6 +31,10 @@ struct SnapshotData {
     categories: Vec<Category>,
     inventory_items: Vec<InventoryItem>,
     stock_movements: Vec<StockMovement>,
+    #[serde(default)]
+    catalog_stock_links: Vec<CatalogStockLink>,
+    #[serde(default)]
+    recipes: Vec<Recipe>,
     sales: Vec<SaleRecord>,
     tabs: Vec<TabRecord>,
     reversals: Vec<ReversalRecord>,
@@ -60,6 +64,8 @@ pub struct ImportCounts {
     pub categories: usize,
     pub inventory_items: usize,
     pub stock_movements: usize,
+    pub catalog_stock_links: usize,
+    pub recipes: usize,
     pub sales: usize,
     pub tabs: usize,
     pub reversals: usize,
@@ -115,6 +121,8 @@ pub fn export_snapshot_conn(conn: &Connection) -> Result<String, String> {
             categories: list_categories_conn(conn)?,
             inventory_items: list_inventory_conn(conn, false)?,
             stock_movements: super::inventory::list_stock_movements_conn(conn, None, 100_000)?,
+            catalog_stock_links: super::inventory::list_catalog_stock_links_conn(conn).unwrap_or_default(),
+            recipes: super::recipes::list_recipes_conn(conn).unwrap_or_default(),
             sales: list_sales_conn(conn, 100_000)?,
             tabs: list_tabs_conn(conn, None)?,
             reversals: list_reversals_conn(conn, 100_000)?,
@@ -216,6 +224,8 @@ pub fn import_snapshot_conn(conn: &Connection, raw: &str) -> Result<ImportCounts
     for table in [
         "outbox",
         "stock_movements",
+        "catalog_stock_links",
+        "recipes",
         "inventory_items",
         "reservations",
         "reversals",
@@ -256,25 +266,25 @@ pub fn import_snapshot_conn(conn: &Connection, raw: &str) -> Result<ImportCounts
     for item in &data.catalog_items {
         tx.execute(
             "INSERT INTO catalog_items
-               (id, name, name_es, price_cents, taxable, category_id, station, status, updated_at)
+               (id, name, price_cents, taxable, category_id, station, status, manual_86, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, strftime('%s','now') * 1000)",
             params![
                 item.id,
                 item.name,
-                item.name_es,
                 item.price_cents,
                 item.taxable as i64,
                 item.category_id,
                 item.station,
                 item.status,
+                item.manual_86 as i64,
             ],
         )
         .map_err(|e| e.to_string())?;
         for m in &item.modifiers {
             tx.execute(
-                "INSERT INTO catalog_modifiers (id, item_id, name, name_es, price_cents, sort)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![m.id, item.id, m.name, m.name_es, m.price_cents, m.sort],
+                "INSERT INTO catalog_modifiers (id, item_id, name, price_cents, sort)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![m.id, item.id, m.name, m.price_cents, m.sort],
             )
             .map_err(|e| e.to_string())?;
         }
@@ -282,12 +292,11 @@ pub fn import_snapshot_conn(conn: &Connection, raw: &str) -> Result<ImportCounts
 
     for category in &data.categories {
         tx.execute(
-            "INSERT INTO categories (id, name, name_es, sort, updated_at, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO categories (id, name, sort, updated_at, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 category.id,
                 category.name,
-                category.name_es,
                 category.sort,
                 category.updated_at,
                 category.created_at
@@ -299,20 +308,24 @@ pub fn import_snapshot_conn(conn: &Connection, raw: &str) -> Result<ImportCounts
     for item in &data.inventory_items {
         tx.execute(
             "INSERT INTO inventory_items
-               (id, sku, name, name_es, category_id, unit, quantity, min_threshold,
-                active, unit_cost_cents, updated_at, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+               (id, sku, name, category_id, unit, quantity, min_threshold,
+                active, unit_cost_cents, par_level, purchase_unit, purchase_to_stock, usage_unit, supplier, updated_at, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             params![
                 item.id,
                 item.sku,
                 item.name,
-                item.name_es,
                 item.category_id,
                 item.unit,
                 item.quantity,
                 item.min_threshold,
                 item.active as i64,
                 item.unit_cost_cents,
+                item.par_level,
+                item.purchase_unit,
+                item.purchase_to_stock,
+                item.usage_unit,
+                item.supplier,
                 item.updated_at,
                 item.created_at,
             ],
@@ -340,6 +353,24 @@ pub fn import_snapshot_conn(conn: &Connection, raw: &str) -> Result<ImportCounts
                 movement.expense_category,
                 movement.created_at,
             ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    for link in &data.catalog_stock_links {
+        tx.execute(
+            "INSERT INTO catalog_stock_links (catalog_item_id, stock_item_id, qty, updated_at)
+              VALUES (?1, ?2, ?3, ?4)",
+            params![link.catalog_item_id, link.stock_item_id, link.qty, link.updated_at],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    for recipe in &data.recipes {
+        let lines_json = serde_json::to_string(&recipe.lines).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO recipes (catalog_item_id, lines_json, updated_at) VALUES (?1, ?2, ?3)",
+            params![recipe.catalog_item_id, lines_json, recipe.updated_at],
         )
         .map_err(|e| e.to_string())?;
     }
@@ -482,6 +513,8 @@ pub fn import_snapshot_conn(conn: &Connection, raw: &str) -> Result<ImportCounts
         categories: data.categories.len(),
         inventory_items: data.inventory_items.len(),
         stock_movements: data.stock_movements.len(),
+        catalog_stock_links: data.catalog_stock_links.len(),
+        recipes: data.recipes.len(),
         sales: data.sales.len(),
         tabs: data.tabs.len(),
         reversals: data.reversals.len(),

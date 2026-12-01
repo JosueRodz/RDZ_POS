@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   CatalogItem,
+  CatalogStockLink,
   Category,
   CloseoutRecord,
   InventoryItem,
@@ -10,6 +11,8 @@ import type {
   OutboxEntry,
   PrintJob,
   PrinterConfig,
+  Recipe,
+  RecipeLine,
   ReservationRecord,
   ReversalRecord,
   SaleRecord,
@@ -67,6 +70,13 @@ export const pos = {
     invoke<InventoryItem[]>("list_inventory", { activeOnly }),
   upsertInventoryItem: (item: InventoryItem) =>
     invoke<InventoryItem>("upsert_inventory_item", { item }),
+  listCatalogStockLinks: () =>
+    invoke<CatalogStockLink[]>("list_catalog_stock_links"),
+  setCatalogStockLink: (input: {
+    catalogItemId: string;
+    stockItemId?: string | null;
+    qty?: number | null;
+  }) => invoke<CatalogStockLink | null>("set_catalog_stock_link", input),
   adjustStock: (input: {
     itemId: string;
     kind: StockMovementKind;
@@ -121,8 +131,15 @@ export const pos = {
     invoke<CatalogItem>("upsert_catalog_item", { item }),
   setCatalogStatus: (id: string, status: string) =>
     invoke<void>("set_catalog_status", { id, status }),
+  setManual86: (id: string, manual86: boolean) =>
+    invoke<void>("set_manual_86", { id, manual86 }),
   listCatalog: (activeOnly?: boolean) =>
     invoke<CatalogItem[]>("list_catalog", { activeOnly }),
+  getRecipe: (catalogItemId: string) =>
+    invoke<Recipe | null>("get_recipe", { catalogItemId }),
+  listRecipes: () => invoke<Recipe[]>("list_recipes"),
+  setRecipe: (catalogItemId: string, lines: RecipeLine[]) =>
+    invoke<Recipe | null>("set_recipe", { catalogItemId, lines }),
 
   putInvoiceLink: (link: InvoiceLink) => invoke<InvoiceLink>("put_invoice_link", { link }),
   invoiceSale: (saleId: string, createdAt: string) =>
@@ -148,6 +165,10 @@ export const pos = {
   exportSnapshot: () => invoke<string>("export_snapshot"),
   importSnapshot: (snapshot: string) =>
     invoke<Record<string, number>>("import_snapshot", { snapshot }),
+
+  saveTextFile: (path: string, contents: string) =>
+    invoke<number>("save_text_file", { path, contents }),
+  readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
 
   enqueuePrintJob: (kind: string, text: string, refId?: string | null) =>
     invoke<PrintJob>("enqueue_print_job", { kind, text, refId }),

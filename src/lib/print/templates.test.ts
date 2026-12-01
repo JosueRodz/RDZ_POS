@@ -53,6 +53,38 @@ describe("defaults and cloning", () => {
     );
   });
 
+  it("receipt defaults the logo on; kitchen and report default it off", () => {
+    expect(DEFAULT_TEMPLATES.receipt.logo).toBe(true);
+    expect(DEFAULT_TEMPLATES.kitchen.logo).toBe(false);
+    expect(DEFAULT_TEMPLATES.report.logo).toBe(false);
+  });
+
+  it("v1 payloads without new keys fall back to kind defaults", () => {
+    const parsed = parseTemplates(
+      JSON.stringify({
+        receipt: { header: "H", fields: {} },
+        kitchen: { header: "", fields: {}, logo: true },
+      }),
+    );
+    expect(parsed.receipt.logo).toBe(true);
+    expect(parsed.receipt.totalsSize).toBe("double");
+    expect(parsed.receipt.headerAlign).toBe("center");
+    expect(parsed.kitchen.logo).toBe(true);
+    expect(parsed.kitchen.kitchenItemSize).toBe("tall");
+    expect(parsed.report.logo).toBe(false);
+  });
+
+  it("invalid style values fall back to kind defaults", () => {
+    const parsed = parseTemplates(
+      JSON.stringify({
+        receipt: { headerAlign: "diagonal", totalsSize: "huge", kitchenItemSize: 3 },
+      }),
+    );
+    expect(parsed.receipt.headerAlign).toBe("center");
+    expect(parsed.receipt.totalsSize).toBe("double");
+    expect(parsed.receipt.kitchenItemSize).toBe("normal");
+  });
+
   it("cloneTemplates deep-copies fields", () => {
     const clone = cloneTemplates(DEFAULT_TEMPLATES);
     clone.kitchen.fields.guest = false;

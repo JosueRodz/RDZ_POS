@@ -3,7 +3,7 @@ use serde_json::Value;
 use tauri::State;
 
 use crate::db::{now_ms, DbState};
-use crate::printing::{render_ticket, tcp, PrinterConfig, PrintJob, TicketLine};
+use crate::printing::{tcp, PrinterConfig, PrintJob, RenderOptions, TicketLine, LOGO_SENTINEL, parse_marker, render_ticket_with};
 
 use super::kv::{kv_get_conn, kv_set_conn};
 use super::outbox::{backoff_ms, MAX_ATTEMPTS};
@@ -115,7 +115,17 @@ pub fn print_claim_next_conn(conn: &Connection) -> Result<Option<PrintJob>, Stri
         .map_err(|e| e.to_string())?;
 
     // The stored text is plain ticket lines; render with the configured width.
-    let rendered = render_ticket(config.width, &ticket_lines_from_text(&job.text, &job.kind));
+    let (styled, logo_requested) = ticket_lines_from_text(&job.text, &job.kind);
+    let options = RenderOptions {
+        width: config.width,
+        latin1: config.latin1,
+        inverse: config.inverse,
+    };
+    let rendered = render_ticket_with(
+        &options,
+        &styled,
+        logo_requested && config.logo_bitmap,
+    );
     match tcp::send(&config.host, config.port, &rendered) {
         Ok(()) => {
             conn.execute(
@@ -142,22 +152,76 @@ pub fn print_claim_next_conn(conn: &Connection) -> Result<Option<PrintJob>, Stri
 
 /// Emphasis header (first non-empty line), rule after it when it looks like a
 /// "== x ==" banner, plain body lines, and a cut.
-fn ticket_lines_from_text(text: &str, kind: &str) -> Vec<TicketLine> {
+///
+/// Phase 1+2 styling (ticket-templates v2 design, §4.2 + §5.2–5.3), inferred from
+/// position and content so the `print_jobs` queue format does not change:
+/// - first line: double-size + centered (store name / table banner);
+/// - receipt `TOTAL...` lines: double-width + bold;
+/// - kitchen `Nx ...` item lines: double-height (readable at arm's length);
+/// - kitchen `** ... **` refire markers: double-size + bold (unmissable);
+///   other `**...**` markers stay bold;
+/// - `!! ...` notes: inverse (`GS B`) with the prefix kept as the fallback;
+/// - all-dash lines (len >= 2): single rule; all-`=` lines: double rule
+///   (the totals block reads as a unit).
+/// Returns the styled lines plus whether the TS side requested the receipt
+/// logo (sentinel first line, stripped here and never printed as text).
+fn ticket_lines_from_text(text: &str, kind: &str) -> (Vec<TicketLine>, bool) {
+    let mut lines: Vec<&str> = text.lines().collect();
+    let mut logo = false;
+    if kind == "receipt" {
+        if let Some(first) = lines.first() {
+            if first.trim_end() == LOGO_SENTINEL {
+                logo = true;
+                lines.remove(0);
+            }
+        }
+    }
     let mut out: Vec<TicketLine> = Vec::new();
     let mut first = true;
-    for line in text.lines() {
+    for line in lines {
         let trimmed = line.trim_end();
+        // Phase 3 explicit markers win over inference; legacy lines fall through.
+        if let Some((align, style, inverse, body)) = parse_marker(trimmed) {
+            out.push(TicketLine { text: body.to_string(), style, align, inverse });
+            if first && !body.is_empty() {
+                first = false;
+            }
+            continue;
+        }
         if first && !trimmed.is_empty() {
-            out.push(TicketLine::emphasis(trimmed));
+            out.push(TicketLine::emphasis(trimmed).centered());
             if trimmed.starts_with("== ") || kind == "test" {
                 out.push(TicketLine::rule());
             }
             first = false;
+        } else if trimmed.starts_with("TOTAL") {
+            out.push(TicketLine::wide(trimmed));
+        } else if trimmed.len() >= 2
+            && trimmed.chars().all(|c| c == '-')
+        {
+            out.push(TicketLine::rule());
+        } else if trimmed.len() >= 2 && trimmed.chars().all(|c| c == '=') {
+            out.push(TicketLine::double_rule());
+        } else if trimmed.starts_with("**") && trimmed.ends_with("**") {
+            if kind == "kitchen" {
+                out.push(TicketLine::emphasis(trimmed));
+            } else {
+                out.push(TicketLine::bold(trimmed));
+            }
+        } else if trimmed.starts_with("!!") {
+            out.push(TicketLine::text(trimmed).inverse());
+        } else if kind == "kitchen"
+            && trimmed
+                .split_once('x')
+                .map(|(q, _)| q.trim().parse::<u32>().is_ok())
+                .unwrap_or(false)
+        {
+            out.push(TicketLine::tall(trimmed));
         } else {
             out.push(TicketLine::text(trimmed));
         }
     }
-    out
+    (out, logo)
 }
 
 pub fn reprint_print_job_conn(conn: &Connection, id: &str) -> Result<(), String> {
@@ -280,6 +344,59 @@ mod tests {
         assert!(job.last_error.unwrap().contains("printer"));
         // Not due yet: a second claim finds nothing.
         assert!(print_claim_next_conn(&conn).unwrap().is_none());
+    }
+
+    #[test]
+    fn styled_lines_center_header_and_flag_notes() {
+        let (lines, logo) = ticket_lines_from_text(
+            "== Table 4 ==\n2x Cafe\n!! SIN CEBOLLA",
+            "kitchen",
+        );
+        assert!(!logo);
+        assert_eq!(lines[0].style, crate::printing::escpos::LineStyle::Emphasis);
+        assert_eq!(lines[0].align, crate::printing::escpos::Align::Center);
+        assert!(lines.iter().any(|l| l.inverse && l.text.starts_with("!!")));
+    }
+
+    #[test]
+    fn phase2_mapping_tall_items_double_rules_refire() {
+        use crate::printing::escpos::LineStyle;
+        let (lines, _) = ticket_lines_from_text(
+            "== Table 4 ==\n** ADDED ITEMS **\n2x Mofongo\n--------\n========",
+            "kitchen",
+        );
+        let styles: Vec<LineStyle> = lines.iter().map(|l| l.style).collect();
+        // header emphasis, refire emphasis (kitchen), tall item, rules.
+        assert!(styles.contains(&LineStyle::Emphasis));
+        assert!(lines.iter().any(|l| l.style == LineStyle::Tall && l.text == "2x Mofongo"));
+        assert!(lines.iter().any(|l| l.style == LineStyle::Rule));
+        assert!(lines.iter().any(|l| l.style == LineStyle::DoubleRule));
+        // Receipt refire markers stay bold (not double-size).
+        let (lines, _) = ticket_lines_from_text("== Store ==\n** BILL - NOT PAID **", "receipt");
+        assert!(lines.iter().any(|l| l.style == LineStyle::Bold));
+    }
+
+    #[test]
+    fn marked_lines_skip_inference() {
+        use crate::printing::escpos::LineStyle;
+        // Explicit plain marker defeats the TOTAL wide inference.
+        let (lines, _) = ticket_lines_from_text("@@ TOTAL 10.00", "receipt");
+        assert!(lines.iter().any(|l| l.style == LineStyle::Normal));
+        // Unknown flags are not markers: the raw text is kept, inference applies.
+        let (lines, _) = ticket_lines_from_text("@@X TOTAL 10.00", "receipt");
+        assert!(lines.iter().any(|l| l.text.contains("@@X")));
+    }
+
+    #[test]
+    fn receipt_sentinel_requests_logo_and_is_stripped() {
+        let text = format!("{}\n== Store ==\nTOTAL 10.00", crate::printing::escpos::LOGO_SENTINEL);
+        let (_lines, logo) = ticket_lines_from_text(&text, "kitchen");
+        // Sentinel only counts for receipts.
+        assert!(!logo);
+        let (lines, logo) = ticket_lines_from_text(&text, "receipt");
+        assert!(logo);
+        assert!(lines.iter().all(|l| l.text != crate::printing::escpos::LOGO_SENTINEL));
+        assert!(lines.iter().any(|l| l.style == crate::printing::escpos::LineStyle::Wide));
     }
 
     #[test]

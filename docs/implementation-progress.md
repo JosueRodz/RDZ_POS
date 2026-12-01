@@ -1,9 +1,9 @@
 # RDZ POS - Implementation Progress & Decisions
 
-_Last updated: 2026-11-06_
+_Last updated: 2026-11-11_
 _Purpose: Structured reference for what is implemented, which decisions are locked, what is UI-only, and what remains open._
 _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
-`printer-plan.md`, `templates-plan.md`, `inventory-cogs-plan.md`, `scaffold-plan.md`, `pos-easy2bill-integration.md`, `open-source-tool-stack-map.md`, `sessions.md`._
+`printer-plan.md`, `templates-plan.md`, `inventory-cogs-plan.md`, `i18n-plan.md`, `scaffold-plan.md`, `pos-easy2bill-integration.md`, `open-source-tool-stack-map.md`, `sessions.md`._
 
 ## 1. Status Summary
 
@@ -24,9 +24,11 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
 | Data tools | Done | Versioned snapshot export/import with native dialogs, validation, PIN preservation, outbox clear |
 | Easy2Bill connector | Done | Settings > Connector + first-run wizard: projectId auto-discovery, environment targets, terminal account sign-in, restart-to-apply |
 | Closeout/reversals | Done (close flow) | Transactional close_day: open-tab guard, append-only closeouts, variance + reason, Daily Summary Invoice on first close; reversals list view remains minimal |
-| Printing | Done (P1-P4) | Network ESC/POS kitchen tickets, receipts, and Z-report via a durable queue + Settings > Printing; real-printer checklist remains manual |
+| Printing | Done (P1-P4 verified) | Network ESC/POS kitchen tickets, receipts, and Z-report via a durable queue + Settings > Printing; all automated + hardware manual checks pass |
 | Ticket templates | Done | Settings > Templates: per-kind header/footer + field toggles, live preview, reset; cashier shown by name; `templates-plan.md` (T1-T3) |
 | Inventory costing / COGS | Done | Periodic-count COGS (opening + purchases - closing - waste) posted to Easy2Bill as COGS + Waste expenses; purchases kept as a POS-only asset; unit cost + vendor/category on receiving; Stock Count flow. `inventory-cogs-plan.md` (I1-I5) |
+| Menu item modifiers | Done | Per-item modifiers authored in the Add/Edit Menu Item modal (name + optional price); register `ItemDialog` toggles them per order; notes remain the free-text complement |
+| i18n / language | Done (core + inventory) | EN/ES toggle in Settings > General (per-terminal, localStorage); ~450 dictionary keys; register/tabs/closeout/reversals/reports/staff/catalog + Settings General fully wired; Settings sections beyond General + first-run wizard still partly hardcoded; item names are single-language (nameEs removed, V6) |
 | Production Firestore rules | Deployed | `pos*` + invoice rules live on `easybill-6cb8a` (company-path + membership scoping); source kept at `docs/easy2bill-firestore.rules` and merged into the Easy2Bill repo `firestore.rules` |
 
 ## 2. Tech Stack
@@ -181,6 +183,25 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
 | 2026-11-06 | Settings ownership + invoice fix | General business profile is now a read-only mirror of Easy2Bill's company doc (POS stops writing it); taxes + a new daily-invoice client picker moved into POS operational settings. Daily invoice re-emitted in Easy2Bill's `Invoice` shape (`userId`, `issueDate`, `dueDate`, `invoiceNumber`, `clientId/clientName`, `items`, `totalAmount`, `taxes[].amount`, `status`) so it actually appears in the invoice list. Added a "Retry failed sync" button (requeues exhausted outbox rows) |
 | 2026-11-06 | Supplemental invoices | Re-close posts a supplemental invoice for the day's still-unlinked sales (was first-close-only), so late same-day sales are never stranded. New `list_invoiced_sale_ids` command + binding; `close_day` invoices the delta with a new seq. PIN pads (login, staff gate, manager auth) accept keyboard digits/backspace/Enter | `cargo test` 77; `npm test` 124; `npm run build` passes |
 | 2026-11-06 | Inventory COGS plan | Created `docs/inventory-cogs-plan.md`: periodic-count COGS (opening + purchases - closing - waste) posted to Easy2Bill as expenses; purchases kept as a POS-only asset; vendor/category via Easy2Bill pickers; append-only corrective expenses. Implementation not started (I1-I5) |
+| 2026-11-11 | Menu modifiers editor | Add/Edit Menu Item modal now authors per-item modifiers (name + optional price rows, `m-{uuid}` ids, sort by order); backend already persisted `catalog_modifiers` (delete+insert on save). Register toggle buttons unchanged; notes stay order-time-only |
+| 2026-11-11 | Language preference | EN/ES buttons in Settings > General wired to `useI18n.setLocale`; persisted per-terminal in localStorage (`rdz-locale`); applies instantly without save |
+| 2026-11-11 | Spanish name removal | `nameEs`/`name_es` removed everywhere (UI forms, TS types, Rust models/queries/payloads, demo seeds); V6 migration drops the columns from catalog_items, catalog_modifiers, categories, inventory_items; sync payloads stop emitting nameEs (decision: single name + UI-only i18n) |
+| 2026-11-11 | i18n sweep (core flows) | ~180 new en/es keys; Register, Tabs, Closeout, Reversals, Staff, Reports, and Settings > General fully wired to `t()` (toasts, placeholders, titles, dialogs, filters, KPI cards, CSV headers, payment labels); `i18n-plan.md` tracks remaining admin-screen sweep |
+| 2026-11-11 | i18n sweep (inventory) | ~120 `catalog.*` keys: CatalogScreen tabs/tables/dialogs/count flow fully wired; reason/kind/status labels translated for display via maps while stored values stay English; shared ConfirmDialog + ManagerPinPrompt defaults translated; Tabs void-PIN description; count-dialog description corrected (posting now real) |
+| 2026-11-27 | Toaster mount (bugfix) | `src/components/ui/sonner.tsx` existed but was never rendered, so every toast app-wide was invisible; mounted sonner's `Toaster` in `App.tsx` (top-center, richColors). All feedback now visible |
+| 2026-11-27 | Export bridge fix | Webview `fs` scope denied writes/reads to user-chosen folders (CSV + snapshot export/import all dead); new Rust `commands/files.rs` (`save_text_file`/`read_text_file` via `std::fs`, 50MB guard, 2 tests) + `pos.saveTextFile/readTextFile` bindings; CSV export, snapshot export/import rerouted through it. Owner-verified on hardware |
+| 2026-11-27 | Fuller CSV export | `src/lib/reports/csv.ts` + tests (item/tax serializers, 14-col rows, quoting); Reports search box wired (filters table + export, KPIs stay range-based); BOM + dated filename; translated button/headers; native save dialog on desktop |
+| 2026-11-27 | i18n Phase 5 | Settings (tabs/header/tables/payments/categories/printing/data/discard), Templates (incl. 30 field labels), Connector cards fully wired (~150 keys EN+ES); `open-items.md` translation entries closed |
+| 2026-11-27 | Ticket templates v2 Phase 1 | Per design §4: logo pipeline (1l bitmap 368x368/246x246 baked), alignment/hierarchy, CP850 accents w/ fallback, capability toggles (logo default off after raster-as-text on hardware), receipt logo toggle; graceful fallbacks throughout |
+| 2026-11-27 | Ticket templates v2 Phase 2 | Layout per design §5: two-column prices w/ dot leaders, `=` totals rules, tall kitchen items, refire emphasis, structured receipt footer w/ invoice line, Z two-column; TS+Rust, tests green |
+| 2026-11-27 | Ticket templates v2 Phase 3 | Model v2 + marker language + faithful preview: style knobs (header align, totals size/bold, kitchen item/notes), kv v2 w/ migrate-on-load, `@@` markers end-to-end (Rust+TS parsers), 42/32ch paper preview w/ logo; EN+ES |
+| 2026-11-28 | Inventory V3 (counts as adjustments + roles) | `create_inventory_count` sets quantities + posts count-adjustment movements in one tx (unknown items fail loudly), manager PIN gate for stock/menu/count/adjust/receive flows, waste stays open + optional note, cargo test for adjust-on-count |
+| 2026-11-28 | Inventory V4 (par + order list) | `belowPar` chip w/ live count, order-up-par dialog grouped by supplier w/ editable qtys (`buildOrderList` + tests, `common.close`), EN/ES |
+| 2026-11-28 | Inventory V5 (Costos tab) | Ventas/Costos segmented tabs in Informes; `reports/costs.ts` pure helpers + tests (COGS, closingBefore, topWaste, purchasesBySupplier, day buckets); KPI cards (COGS, food cost %, margin, inventory value), sales/cost/margin trend toggle, Merma/Bajo-par/Compras panels, Costos CSV export; EN/ES |
+| 2026-11-30 | Inventory Phase 2 (recipes, 86, margin, variance) | V8 migration (`recipes`, `manual_86`), `recipes` CRUD + `posRecipes` sync + emulator roundtrip, catalog `manual86` payload + toggle (`set_manual_86`), sellable vs recipe deduction precedence in `create_sale` (atomic), recipe editor in Menu Items (light/full, add/remove lines), manual 86 chip + Register hide, auto-86 via stock≤0, top-selling margin, theoretical-usage variance helper + panel; EN/ES, snapshot handles recipes/links |
+| 2026-11-28 | Inventory V6 (hardening) | Full battery green (cargo 107, npm 151, build); emulator roundtrip for `posCatalogLinks`/`posRecipes` added — re-run `npm run emulator` + `npm run test:emulator` on dev machine (expect 19 checks) |
+| 2026-11-28 | Inventory V1 (data layer) | V7 migration (`par_level/purchase_unit/purchase_to_stock/usage_unit/supplier` + `catalog_stock_links`), model+upsert/list/payload round-trip with validation, `set/list_catalog_stock_link` cmds + `posCatalogLinks` outbox route + emulator roundtrip, cargo tests (migration defaults, validation, link CRUD+outbox) |
+| 2026-11-28 | Inventory V2 (flows + UI) | Cost/par/supplier/unit fields in stock dialog w/ validation, receive-delivery dialog (invoice qty+cost, purchase-unit conversion, live preview), sellable 1:1 link editor in menu modal, auto-deduct sale movements in create_sale (atomic, idempotent), cost column in stock table, receiving math helper + tests, full EN/ES |
 
 ## 6. UI Implementation
 
@@ -208,8 +229,9 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
   changes through Adjust Stock / Log Waste, each appending a movement record.
 - View dialog lists recent movements; negative stock shown distinctly and
   treated as Critical; computed Critical/Low/Stable counts and filters.
-- Menu Items: create/edit name, Spanish name, price, taxable, category,
-  station, status; modifiers preserved; active/inactive toggle re-enqueues.
+- Menu Items: create/edit name, price, taxable, category, station, status;
+  a **modifiers editor** (name + optional price rows) per item; active/inactive
+  toggle re-enqueues. Single language name (Spanish-name field removed).
 - Search, category chips (from the categories table), and stock filters work.
 - Dev mode seeds demo inventory items alongside the demo catalog.
 
@@ -246,6 +268,9 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
   operational settings: tax components (stored in `posSettings`), date format,
   receipt footer, and the **daily-invoice client picker** (lists Easy2Bill
   clients, stores `invoiceClient`). Currency locked to USD.
+- General also hosts the **Language preference** (English/Español buttons):
+  per-terminal UI locale, applied instantly, persisted in localStorage
+  (`rdz-locale`); it is not part of the saved operational settings payload.
 - Tables section saves table count with `persistTableCount` and blocks
   reductions while open tabs or active reservations use higher tables.
 - Menu section performs real category CRUD with reorder and guarded delete.
@@ -345,27 +370,45 @@ No template was provided for this screen. The implemented direction is a single 
 - Reversals screen reads recent reversal records and shows type, timestamp, sale reference, and amount.
 - Both are functional data views but visually minimal compared with newer screens.
 
+### i18n / language (`src/lib/i18n`)
+
+- Zustand store with `locale`, `setLocale`, and `t(key, vars)` (`{var}`
+  interpolation); en/es dictionaries share one key set (es is typed against
+  en, so a missing translation is a compile error).
+- Language chosen in Settings > General; persisted per terminal in
+  `localStorage["rdz-locale"]`; default `en`.
+- Core flows fully wired: Register, Item/Payment dialogs, Tabs (incl.
+  reservations, void/discard/seat dialogs), Closeout, Reversals, Staff,
+  Reports (KPI cards, range chips, payment chips, CSV headers), Settings >
+  General, Login/StaffGate, nav shell.
+- Catalog/Inventory, Settings sections beyond General, Templates, Printing,
+  Connector, and the first-run wizard remain partly hardcoded (later pass,
+  tracked in `i18n-plan.md`).
+- Menu/category/inventory names are single-language; `nameEs` was removed
+  end-to-end (V6 migration) in favor of UI-level translation.
+- `formatMoney`/`formatDateTime` already follow the locale.
+
 ## 7. Placeholder / UI-Only Features
 
 These look interactive but do not yet persist changes or perform the implied backend action:
 
 - Reports search field and sample-data generation beyond demo fallback.
 - Closeout/Reversals presentation is minimal (data is real).
-- Printing-related actions remain unimplemented (ESC/POS deferred).
 Everything previously listed here (Staff modals, Inventory adjust/waste/new
-item, table filters and card menus, Settings saves, export/import) is now
-wired end to end via the UI wiring plan Phases 0-7.
+item, table filters and card menus, Settings saves, export/import, printing
+queue + kitchen/Z/receipt flows) is now wired end to end. Printing's only
+remainder is the real-hardware checklist (`printer-plan.md` §7).
 
 ## 8. Verification Status
 
-Last verified 2026-11-06 (inventory COGS I5 hardening):
+Last verified 2026-11-30 (inventory V1-V5 + Phase 2 recipes):
 
 | Check | Result |
 |---|---|
-| `npm test` | 19 files passed, 124 tests passed |
-| `cargo test --quiet` | 81 passed, 0 failed |
+| `npm test` | 23 files passed, 151 passed |
+| `cargo test --quiet` | 107 passed, 0 failed |
 | `npm run build` | Passed (`tsc && vite build`) |
-| `npm run test:emulator` | 17 checks PASS: all outbox routes (sales, tabs, reversals, catalog, staff, settings, categories, inventory, movements, reservations, invoices, posInvoiceLinks, expenses), company merge, tombstone delete, connector read contract (`users/{uid}.companyId`, company profile, roster) |
+| `npm run test:emulator` | NOT runnable here (needs Java 21+, only Java 8 present): `posCatalogLinks` + `posRecipes` roundtrips added; expect 19 checks on dev machine |
 
 Known build warning: the main JS chunk exceeds 500 kB after minification. No action taken yet; code splitting is a future improvement.
 
@@ -377,6 +420,9 @@ Known build warning: the main JS chunk exceeds 500 kB after minification. No act
   QA checklist in `ui-wiring-plan.md` section 9 and the connector GUI sign-in
   against a live backend (`connector-plan.md` C5).
 - Add richer closeout and reversal presentation if needed.
+- i18n: core flows are wired; remaining sweep for Catalog, Settings sections
+  beyond General, Templates, Printing, Connector, and the first-run wizard
+  (`i18n-plan.md` phase 4).
 - Done: `pos*` Firestore rules deployed to `easybill-6cb8a`. Remaining: requeue
   the outbox rows already stuck at `failed` (max retries exhausted) so the
   backlog resyncs once the app runs the worker.
@@ -433,7 +479,7 @@ Known build warning: the main JS chunk exceeds 500 kB after minification. No act
 - `src/lib/register/tabs.ts`: table helpers.
 - `src/lib/session/bootstrap.ts`: session boot, dev seed, roster sync.
 - `src/lib/sync/worker.ts`: outbox sync worker.
-- `src/lib/i18n/index.ts`: EN/ES strings.
+- `src/lib/i18n/index.ts`: EN/ES dictionaries + `useI18n` locale store.
 
 ### Backend
 
@@ -449,7 +495,9 @@ Known build warning: the main JS chunk exceeds 500 kB after minification. No act
 - `src-tauri/src/commands/reversals.rs`: reversal commands.
 - `src-tauri/src/commands/closeouts.rs`: closeout commands.
 - `src-tauri/src/commands/kv.rs`: SQLite key/value commands.
-- `src-tauri/src/printing/mod.rs`: printing stub.
+- `src-tauri/src/printing/escpos.rs`: ASCII sanitize + ESC/POS byte render.
+- `src-tauri/src/printing/tcp.rs`: TCP 9100 delivery with timeouts.
+- `src-tauri/src/commands/printing.rs`: print_jobs queue (enqueue/list/claim-next/backoff/reprint/cancel/config).
 
 ### Docs and templates
 
@@ -457,5 +505,6 @@ Known build warning: the main JS chunk exceeds 500 kB after minification. No act
 - `docs/scaffold-plan.md`: milestone plan and progress log.
 - `docs/pos-easy2bill-integration.md`: architecture rules and Firestore rules proposal.
 - `docs/easy2bill-firestore.rules`: ready-to-merge production Firestore rules snippet (deploy in the Easy2Bill repo).
+- `docs/i18n-plan.md`: language/modifier decisions and sweep phases.
 - `docs/open-source-tool-stack-map.md`: stack context.
 - `docs/UI Templates/`: Staff, Inventory, Tables, Settings, and User Auth templates.

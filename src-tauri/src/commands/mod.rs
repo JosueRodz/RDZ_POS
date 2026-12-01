@@ -1,11 +1,13 @@
 pub mod catalog;
 pub mod categories;
 pub mod closeouts;
+pub mod files;
 pub mod inventory;
 pub mod invoice_links;
 pub mod kv;
 pub mod outbox;
 pub mod printing;
+pub mod recipes;
 pub mod reservations;
 pub mod reversals;
 pub mod settings;

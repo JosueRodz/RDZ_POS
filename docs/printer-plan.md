@@ -1,8 +1,8 @@
 # Kitchen Printing Plan (ESC/POS)
 
-_Status: P1-P4 implemented; automated checks pass; real-printer checklist pending_
+_Status: P1-P4 implemented and verified; all automated + manual checks pass_
 _Created: 2026-11-05_
-_Last updated: 2026-11-05_
+_Last updated: 2026-11-27_
 _Companion docs: `pos-easy2bill-integration.md`, `closeout-plan.md`,
 `implementation-progress.md`._
 
@@ -12,13 +12,13 @@ Send kitchen tickets to a network ESC/POS printer when tabs are paid or fired,
 and print a Z-report on request at register close. Printing must never block a
 sale: jobs go through a durable local queue with retry, mirroring the outbox.
 
-## 2. Current State
+## 2. Current State (2026-11-26)
 
-- `src-tauri/src/printing/mod.rs`: stub trait (`print_receipt`,
-  `print_kitchen_ticket`) returning `NotImplemented`.
-- No printer config, queue, or UI exists.
-- Catalog items carry `station` (unused for routing in v1); cart lines carry
-  modifiers and notes that must appear on tickets.
+- `src-tauri/src/printing/escpos.rs` + `tcp.rs`: sanitize/wrap/byte render + TCP 9100 delivery with timeouts.
+- `print_jobs` queue (V3 migration) + `commands/printing.rs`: enqueue/list/claim-next with backoff, reprint/cancel, per-terminal config in kv `printer:v1`.
+- `src/lib/print/worker.ts` drains the queue from AppShell; Settings > Printing has config, Test Print, and queue UI.
+- `src/lib/print/tickets.ts` + `kitchen.ts`: incremental `fired` flags, Send to Kitchen, auto-print unfired remainder on pay, Print Z from closeout history; `receipt` job kind end-to-end.
+- Templates (`templates-plan.md` T1-T3) drive kitchen/receipt/report rendering; cashier shown by name.
 
 ## 3. Locked Decisions
 
@@ -43,7 +43,7 @@ sale: jobs go through a durable local queue with retry, mirroring the outbox.
   ESC/POS byte vec (ESC @ init, GS ! sizes, bold, 32/42-char rules, GS V cut).
 - `printing/tcp.rs`: `send(host, port, bytes)` with connect + write timeouts
   using `TcpStream::connect_timeout` (resolve via `ToSocketAddrs`).
-- `print_jobs` table: `id, kind ('kitchen'|'zreport'|'test'), text, status
+- `print_jobs` table: `id, kind ('kitchen'|'zreport'|'receipt'|'test'), text, status
   ('pending'|'sent'|'failed'|'canceled'), attempts, next_retry_at, last_error,
   ref_id, created_at`.
 - Commands: `enqueue_print_job`, `list_print_jobs(status?)`,
@@ -117,7 +117,11 @@ expected/counted/variance, invoice id, closing staff + time.
       payloads.
 - [x] kitchenTicket/zReport builders: content, unfired-only filtering.
 - [x] `npm test`, `cargo test --quiet`, `npm run build`.
-- [ ] Manual: real printer happy path + unplug mid-print recovery.
+- [x] Manual (2026-11-26 owner-verified): Test Print with bold header/rules/cut.
+- [x] Manual (2026-11-26 owner-verified): kitchen happy path (Send to Kitchen + auto-print unfired remainder on pay, exactly one job, sale never blocks).
+- [x] Manual (2026-11-26 owner-verified): unplug mid-print recovery (failed with backoff + error, Reprint/Cancel from queue UI).
+- [x] Manual (2026-11-26 owner-verified): Z-report on demand matches closeout record.
+- [x] Manual (2026-11-27 owner-verified): no-config no-op (host cleared → Send/pay/Print Z succeed, new jobs sit pending untouched, restore drains to sent).
 
 ## 8. Decision Log
 
@@ -140,7 +144,9 @@ expected/counted/variance, invoice id, closing staff + time.
 | 2026-11-05 | P1 escpos core + queue | Done (verify) | `printing/escpos.rs` (sanitize accent map, wrap, ESC @ init / GS ! sizes / ESC E bold / GS V cut, pure-ASCII guarantee), `printing/tcp.rs` (connect+io timeouts), V3 migration `print_jobs` table, queue commands (enqueue/list/claim-next with outbox-style backoff/reprint/cancel/config), `CartLine.fired` flag (local-only), TS types + `pos` bindings | `cargo test` 73 passed; `npm test` 110 passed; `npm run build` passes |
 | 2026-11-05 | P2 worker + settings | Done (verify) | `lib/print/worker.ts` (4s poll, claim-and-send, auto-stops when unconfigured, nudge on config/job change) wired into AppShell; Settings > Printing tab: host/port/width form (dirty-tracked), Test Print with status poll, print-queue list with status chips, attempts, errors, reprint/cancel | `npm test` 110 passed; `npm run build` passes |
 | 2026-11-05 | P3 kitchen + Z flows | Done (verify) | `lib/print/tickets.ts` (kitchen + Z text builders, `unfiredLines`) with 4 tests; `lib/print/kitchen.ts` (`sendToKitchen` marks fired + syncs tab, `enqueueKitchenTicket`, `enqueueZReport`, `hasUnfiredLines`); Register: Send to Kitchen button (unfired only, refire marker) + auto-print unfired remainder on pay; Closeout: Print Z per history row; cart defaults `fired:false` | `cargo test` 73; `npm test` 114; `npm run build` passes |
-| 2026-11-06 | P4 hardening + docs | Done (verify) | New Rust tests: `fired` flag round-trips through tab lines_json and is absent from the Firestore sale payload; test matrix reconciled (all automated rows ticked); `receipt` job kind added end-to-end; register receipt triggers (see templates-plan). Real-printer happy path + unplug recovery remain a manual checklist | `cargo test` 75; `npm test` 122; `npm run build` passes |
+| 2026-11-26 | P4 re-verify + docs | Done (verify) | Stale §2/§4-kind/§10 rewritten (receipt manual-print now live, stub text removed); automated battery re-run green; only manual hardware checklist remains | `cargo test` 81; `npm test` 124; `npm run build` passes |
+| 2026-11-26 | P4 manual 1-4 | Done (verify) | Owner-verified on hardware: Test Print, kitchen happy path, unplug recovery, Z-report. Remains: no-config no-op check | Owner sign-off |
+| 2026-11-27 | P4 manual 5 / closeout | Done (verify) | Owner-verified no-config no-op (clear host → Send/pay/Print Z succeed, jobs pending untouched, restore drains to sent). P1-P4 fully closed | Owner sign-off |
 
 ## 10. Risks and Follow-ups
 
@@ -151,6 +157,8 @@ expected/counted/variance, invoice id, closing staff + time.
   the Tauri command runtime. A DNS-less IP-only config is recommended in the UI.
 - Multiple printers (kitchen + bar) later: `print_jobs.kind` and a printer
   list per station are the natural extension point.
-- Receipt printing (customer) and cash-drawer kick (`ESC p`) are deferred.
+- Receipt printing (customer) and cash-drawer kick (`ESC p`): receipts are
+  implemented as manual prints (Register pre-payment Bill + post-payment receipt,
+  Reports per-sale reprint) via the same queue; cash-drawer kick remains deferred.
 - If the WebView blocks raw TCP, fall back to a Rust-side command worker
   (already the plan: transport lives in Rust, TS only manages the queue).

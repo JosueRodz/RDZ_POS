@@ -101,7 +101,6 @@ export interface CloseoutRecord {
 export interface CatalogModifier {
   id: string;
   name: string;
-  nameEs?: string;
   priceCents: number;
   sort?: number;
 }
@@ -109,19 +108,32 @@ export interface CatalogModifier {
 export interface CatalogItem {
   id: string;
   name: string;
-  nameEs?: string;
   priceCents: number;
   taxable: boolean;
   categoryId?: string;
   station?: "kitchen" | "bar";
   status: "active" | "inactive";
+  manual86?: boolean;
   modifiers: CatalogModifier[];
+  /** Alias for serde camelCase mapping of Rust manual_86 */
+  manual_86?: boolean;
+}
+
+export interface RecipeLine {
+  stockItemId: string;
+  quantity: number;
+  usageUnit?: string | null;
+}
+
+export interface Recipe {
+  catalogItemId: string;
+  lines: RecipeLine[];
+  updatedAt: number;
 }
 
 export interface Category {
   id: string;
   name: string;
-  nameEs?: string;
   sort: number;
   createdAt: number;
   updatedAt: number;
@@ -130,21 +142,32 @@ export interface Category {
 export const INVENTORY_UNITS = ["pcs", "kg", "g", "L", "mL", "box"] as const;
 export type InventoryUnit = (typeof INVENTORY_UNITS)[number];
 
-export const STOCK_MOVEMENT_KINDS = ["add", "remove", "waste"] as const;
+export const STOCK_MOVEMENT_KINDS = ["add", "remove", "waste", "sale", "count-adjustment"] as const;
 export type StockMovementKind = (typeof STOCK_MOVEMENT_KINDS)[number];
 
 export interface InventoryItem {
   id: string;
   sku?: string | null;
   name: string;
-  nameEs?: string | null;
   categoryId?: string | null;
   unit: InventoryUnit;
   quantity: number;
   minThreshold: number;
   active: boolean;
   unitCostCents: number;
+  parLevel: number;
+  purchaseUnit?: string | null;
+  purchaseToStock?: number | null;
+  usageUnit?: string | null;
+  supplier?: string | null;
   createdAt: number;
+  updatedAt: number;
+}
+
+export interface CatalogStockLink {
+  catalogItemId: string;
+  stockItemId: string;
+  qty: number;
   updatedAt: number;
 }
 
@@ -249,6 +272,12 @@ export interface PrinterConfig {
   host: string;
   port: number;
   width: number;
+  /** Print the receipt logo bitmap. Default true; missing raster support skips silently. */
+  logoBitmap?: boolean;
+  /** Latin-1 code page (accents as-written). Default false = safe ASCII sanitize. */
+  latin1?: boolean;
+  /** Inverse print for kitchen notes. Default true; `!!` prefix always kept. */
+  inverse?: boolean;
 }
 
 export interface InventoryValuation {

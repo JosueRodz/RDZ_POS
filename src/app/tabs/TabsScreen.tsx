@@ -26,7 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ManagerPinPrompt } from "@/components/ManagerPinPrompt";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, type DictKey } from "@/lib/i18n";
 import { DEFAULT_IVU_RATES, calcTaxes, formatMoney, subtotalCents } from "@/lib/money";
 import {
   cancelTab,
@@ -101,6 +101,7 @@ const LABEL_CLASS =
 
 export function TabsScreen() {
   const locale = useI18n((s) => s.locale);
+  const t = useI18n((s) => s.t);
   const session = useSession((s) => s.session);
   const navigate = useNavigate();
   const money = (cents: number) => formatMoney(cents, locale);
@@ -200,7 +201,7 @@ export function TabsScreen() {
     if (!newTabDraft || !session) return;
     const guestName = newTabDraft.guestName.trim();
     if (!guestName) {
-      toast.error("Guest name is required");
+      toast.error(t("tabs.guestNameRequired"));
       return;
     }
     setCreating(true);
@@ -243,13 +244,13 @@ export function TabsScreen() {
     if (!voidTarget || !session?.staffId) return;
     const reason = voidReason.trim();
     if (!reason) {
-      toast.error("A void reason is required");
+      toast.error(t("tabs.voidReasonRequired"));
       return;
     }
     setVoidBusy(true);
     try {
       await voidTab(voidTarget, voidAmountCents(voidTarget), reason, session.staffId);
-      toast.success(`${voidTarget.label} voided`);
+      toast.success(t("tabs.tabVoided", { label: voidTarget.label }));
       setVoidTarget(null);
       await load();
     } catch (err) {
@@ -264,7 +265,7 @@ export function TabsScreen() {
     setDiscardBusy(true);
     try {
       await cancelTab(discardTarget);
-      toast.success("Empty tab discarded");
+      toast.success(t("tabs.emptyTabDiscarded"));
       setDiscardTarget(null);
       setPickerTabs(null);
       await load();
@@ -301,7 +302,7 @@ export function TabsScreen() {
           CONFLICT_WINDOW_MS,
     );
     if (overlapping) {
-      return `Table ${tableNumber} already has a reservation for ${overlapping.guestName} near that time. Save anyway?`;
+      return t("tabs.reservationConflict", { table: tableNumber, guest: overlapping.guestName });
     }
     if (openAtTable.length > 0) {
       return `Table ${tableNumber} currently has ${openAtTable.length} open tab(s). Reserving it anyway will not disturb the current guests.`;
@@ -316,19 +317,19 @@ export function TabsScreen() {
     const reservedAt = toIso(draft.reservedAt);
     const tableNumber = Math.trunc(Number(draft.tableNumber));
     if (!guestName) {
-      toast.error("Guest name is required");
+      toast.error(t("tabs.guestNameRequired"));
       return;
     }
     if (!Number.isFinite(partySize) || partySize < 1) {
-      toast.error("Party size must be at least 1");
+      toast.error(t("tabs.partySizeMin"));
       return;
     }
     if (!reservedAt) {
-      toast.error("Reservation time is required");
+      toast.error(t("tabs.reservationTimeRequired"));
       return;
     }
     if (!Number.isFinite(tableNumber) || tableNumber < 1 || tableNumber > tableCount) {
-      toast.error(`Table must be between 1 and ${tableCount}`);
+      toast.error(t("tabs.tableRange", { max: tableCount }));
       return;
     }
     const existing = draft.id ? reservations.find((r) => r.id === draft.id) : undefined;
@@ -357,7 +358,7 @@ export function TabsScreen() {
     setSavingReservation(true);
     try {
       await persistReservation(reservationDraft);
-      toast.success(reservationDraft.id ? "Reservation updated" : "Reservation created");
+      toast.success(reservationDraft.id ? t("tabs.reservationUpdated") : t("tabs.reservationCreated"));
       setReservationDraft(null);
       setReservationConflict(null);
       await load();
@@ -427,7 +428,7 @@ export function TabsScreen() {
           className="h-auto px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50"
           onClick={() => setDiscardTarget(tab)}
         >
-          Discard
+          {t("tabs.discard")}
         </Button>
       );
     }
@@ -437,7 +438,7 @@ export function TabsScreen() {
         className="h-auto px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50"
         onClick={() => requestVoid(tab)}
       >
-        Void
+        {t("tabs.void")}
       </Button>
     );
   }
@@ -447,18 +448,18 @@ export function TabsScreen() {
       <header className="h-20 bg-white border-b border-gray-200 px-6 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">
           <TableIcon className="w-6 h-6 text-orange-500" />
-          <h1 className="text-xl font-bold text-gray-900">Table Management</h1>
+          <h1 className="text-xl font-bold text-gray-900">{t("tabs.management")}</h1>
         </div>
 
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2 flex-wrap">
             {(
               [
-                { id: "all", label: "All" },
-                { id: "occupied", label: "Occupied" },
-                { id: "free", label: "Free" },
-                { id: "reserved", label: "Reserved" },
-              ] as { id: TableFilter; label: string }[]
+                { id: "all", label: "register.all" },
+                { id: "occupied", label: "tabs.occupied" },
+                { id: "free", label: "tabs.free" },
+                { id: "reserved", label: "tabs.reserved" },
+              ] as { id: TableFilter; label: DictKey }[]
             ).map(({ id, label }) => (
               <Button
                 key={id}
@@ -469,7 +470,7 @@ export function TabsScreen() {
                     : "h-auto px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition"
                 }
               >
-                {label}
+                {t(label)}
               </Button>
             ))}
           </div>
@@ -478,7 +479,7 @@ export function TabsScreen() {
             onClick={() => setReservationDraft(reservationDraftFrom())}
             className="h-auto bg-white text-orange-600 border border-orange-200 px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 shadow-sm hover:bg-orange-50 transition active:scale-95"
           >
-            <CalendarClock className="w-4 h-4" /> New Reservation
+            <CalendarClock className="w-4 h-4" /> {t("tabs.newReservation")}
           </Button>
 
           <Button
@@ -494,25 +495,25 @@ export function TabsScreen() {
         <div className="flex items-center gap-6 text-sm text-gray-600">
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-green-500" />
-            Free: <b className="text-gray-900">{freeCount}</b>
+            {t("tabs.free")}: <b className="text-gray-900">{freeCount}</b>
           </span>
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-orange-500" />
-            Occupied: <b className="text-gray-900">{occupiedCount}</b>
+            {t("tabs.occupied")}: <b className="text-gray-900">{occupiedCount}</b>
           </span>
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-blue-500" />
-            Reserved: <b className="text-gray-900">{reservedCount}</b>
+            {t("tabs.reserved")}: <b className="text-gray-900">{reservedCount}</b>
           </span>
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-purple-500" />
-            Takeout: <b className="text-gray-900">{groups.takeout.length}</b>
+            {t("tabs.takeout")}: <b className="text-gray-900">{groups.takeout.length}</b>
           </span>
         </div>
         <div className="flex items-center gap-3 text-xs text-gray-400">
           <Button
             variant="ghost"
-            title="Refresh"
+            title={t("common.refresh")}
             onClick={() => void load()}
             className="h-auto p-1.5 rounded-md hover:bg-gray-100"
           >
@@ -551,11 +552,11 @@ export function TabsScreen() {
                       <span className="text-xl font-extrabold text-gray-900">#{number}</span>
                       {occupied ? (
                         <span className="bg-orange-100 border border-orange-200 text-orange-700 text-[11px] font-bold px-2.5 py-1 rounded-full">
-                          Occupied
+                          {t("tabs.occupied")}
                         </span>
                       ) : (
                         <span className="bg-green-100 border border-green-200 text-green-700 text-[11px] font-bold px-2.5 py-1 rounded-full">
-                          Free
+                          {t("tabs.free")}
                         </span>
                       )}
                       {openTabs.length > 1 ? (
@@ -565,7 +566,7 @@ export function TabsScreen() {
                       ) : null}
                       {reservation && !occupied ? (
                         <span className="bg-blue-100 border border-blue-200 text-blue-700 text-[11px] font-bold px-2.5 py-1 rounded-full">
-                          Reserved
+                          {t("tabs.reserved")}
                         </span>
                       ) : null}
                     </div>
@@ -600,11 +601,11 @@ export function TabsScreen() {
                         </p>
                         {isReservationOverdue(reservation) ? (
                           <span className="shrink-0 bg-red-100 border border-red-200 text-red-700 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
-                            Overdue
+                            {t("tabs.overdue")}
                           </span>
                         ) : (
                           <span className="shrink-0 bg-blue-100 border border-blue-200 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
-                            Reserved
+                            {t("tabs.reserved")}
                           </span>
                         )}
                       </div>
@@ -650,7 +651,7 @@ export function TabsScreen() {
                       </Button>
                       <Button
                         variant="ghost"
-                        title="Edit reservation"
+                        title={t("tabs.editReservation")}
                         onClick={(event) => {
                           event.stopPropagation();
                           setReservationDraft(reservationDraftFrom(reservation));
@@ -661,7 +662,7 @@ export function TabsScreen() {
                       </Button>
                       <Button
                         variant="ghost"
-                        title="Cancel reservation"
+                        title={t("tabs.cancelReservation")}
                         onClick={(event) => {
                           event.stopPropagation();
                           void markReservationStatus(reservation, "cancelled");
@@ -672,7 +673,7 @@ export function TabsScreen() {
                       </Button>
                       <Button
                         variant="ghost"
-                        title="Mark no-show"
+                        title={t("tabs.markNoShow")}
                         onClick={(event) => {
                           event.stopPropagation();
                           void markReservationStatus(reservation, "no-show");
@@ -688,7 +689,7 @@ export function TabsScreen() {
             })}
             {tableRows.length === 0 ? (
               <div className="col-span-full py-16 text-center text-sm text-gray-400">
-                No tables match this filter.
+                {t("tabs.noTablesMatch")}
               </div>
             ) : null}
           </div>
@@ -696,7 +697,7 @@ export function TabsScreen() {
 
         <aside className="w-72 shrink-0 border-l border-gray-200 bg-gray-50/60 flex flex-col overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-200 bg-white flex items-center justify-between">
-            <h2 className="text-sm font-bold text-gray-900">Takeout</h2>
+            <h2 className="text-sm font-bold text-gray-900">{t("tabs.takeout")}</h2>
             <Button
               onClick={() => startNewTab(null)}
               className="h-auto px-2.5 py-1 text-xs font-bold rounded-lg bg-orange-500 text-white hover:bg-orange-600 flex items-center gap-1"
@@ -707,7 +708,7 @@ export function TabsScreen() {
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
             {groups.takeout.length === 0 ? (
               <p className="text-xs text-gray-400 py-6 text-center">
-                No open takeout orders.
+                {t("tabs.noTakeoutOrders")}
               </p>
             ) : null}
             {groups.takeout.map((tab) => (
@@ -752,7 +753,7 @@ export function TabsScreen() {
           <DialogHeader>
             <DialogTitle>Table {pickerTable}</DialogTitle>
             <DialogDescription>
-              Select a check to open in the Register, or start a new one.
+              {t("tabs.selectCheck")}
             </DialogDescription>
           </DialogHeader>
           {pickerTabs ? (
@@ -805,17 +806,17 @@ export function TabsScreen() {
           <DialogHeader>
             <DialogTitle>
               {newTabDraft?.tableNumber === null
-                ? "New Takeout Order"
-                : `New Tab · Table ${newTabDraft?.tableNumber}`}
+                ? t("tabs.newTakeout")
+                : t("tabs.newTabTable", { number: newTabDraft?.tableNumber ?? "" })}
             </DialogTitle>
             <DialogDescription>
-              Guest name is required for every new tab.
+              {t("tabs.guestNameRequiredNew")}
             </DialogDescription>
           </DialogHeader>
           {newTabDraft ? (
             <div className="space-y-4">
               <div>
-                <label className={LABEL_CLASS}>Guest Name</label>
+                <label className={LABEL_CLASS}>{t("tabs.guestName")}</label>
                 <input
                   autoFocus
                   type="text"
@@ -824,12 +825,12 @@ export function TabsScreen() {
                     setNewTabDraft({ ...newTabDraft, guestName: event.target.value })
                   }
                   className={FIELD_CLASS}
-                  placeholder="e.g. Marta"
+                  placeholder={t("tabs.guestPlaceholder")}
                 />
               </div>
               {newTabDraft.tableNumber !== null ? (
                 <div>
-                  <label className={LABEL_CLASS}>Guests (optional)</label>
+                  <label className={LABEL_CLASS}>{t("tabs.guestsOptional")}</label>
                   <input
                     type="number"
                     min="1"
@@ -847,13 +848,13 @@ export function TabsScreen() {
                   disabled={creating}
                   onClick={() => setNewTabDraft(null)}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
                 <Button
                   disabled={creating || !newTabDraft.guestName.trim()}
                   onClick={() => void createTab()}
                 >
-                  {creating ? "Opening." : "Open Tab"}
+                  {creating ? t("tabs.opening") : t("tabs.openTabAction")}
                 </Button>
               </DialogFooter>
             </div>
@@ -864,7 +865,7 @@ export function TabsScreen() {
       {/* Manager authorization for cashier-initiated voids */}
       <ManagerPinPrompt
         open={managerPromptOpen}
-        description="Enter an active manager's PIN to void this tab."
+        description={t("tabs.voidManagerPin")}
         onOpenChange={setManagerPromptOpen}
         onVerified={() => {
           setManagerPromptOpen(false);
@@ -884,7 +885,7 @@ export function TabsScreen() {
       >
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Void Tab</DialogTitle>
+            <DialogTitle>{t("tabs.voidTab")}</DialogTitle>
             <DialogDescription>
               {voidTarget
                 ? `${voidTarget.guestName ?? voidTarget.label} · ${money(
@@ -895,14 +896,14 @@ export function TabsScreen() {
           </DialogHeader>
           <div className="space-y-4">
             <div>
-              <label className={LABEL_CLASS}>Reason (required)</label>
+              <label className={LABEL_CLASS}>{t("tabs.reasonRequired")}</label>
               <textarea
                 autoFocus
                 rows={3}
                 value={voidReason}
                 onChange={(event) => setVoidReason(event.target.value)}
                 className={`${FIELD_CLASS} resize-none`}
-                placeholder="e.g. Guest left without ordering"
+                placeholder={t("tabs.voidPlaceholder")}
               />
             </div>
             <DialogFooter>
@@ -911,14 +912,14 @@ export function TabsScreen() {
                 disabled={voidBusy}
                 onClick={() => setVoidTarget(null)}
               >
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button
                 disabled={voidBusy || !voidReason.trim()}
                 className="bg-red-600 hover:bg-red-700 text-white"
                 onClick={() => void confirmVoid()}
               >
-                {voidBusy ? "Voiding." : "Void Tab"}
+                {voidBusy ? t("tabs.voiding") : t("tabs.voidTab")}
               </Button>
             </DialogFooter>
           </div>
@@ -928,13 +929,13 @@ export function TabsScreen() {
       {/* Discard empty tab */}
       <ConfirmDialog
         open={discardTarget !== null}
-        title="Discard empty tab?"
+        title={t("tabs.discardConfirm")}
         description={
           discardTarget
-            ? `"${discardTarget.guestName ?? discardTarget.label}" has no items. Discarding creates no reversal.`
+            ? t("tabs.discardBody", { name: discardTarget.guestName ?? discardTarget.label })
             : undefined
         }
-        confirmLabel="Discard"
+        confirmLabel={t("tabs.discard")}
         destructive
         pending={discardBusy}
         onOpenChange={(open) => {
@@ -956,7 +957,7 @@ export function TabsScreen() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {reservationDraft?.id ? "Edit Reservation" : "New Reservation"}
+              {reservationDraft?.id ? t("tabs.editReservation") : t("tabs.newReservation")}
             </DialogTitle>
             <DialogDescription>
               Booked reservations reserve the table until seated, cancelled, or
@@ -967,7 +968,7 @@ export function TabsScreen() {
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div className="col-span-2">
-                  <label className={LABEL_CLASS}>Guest Name</label>
+                  <label className={LABEL_CLASS}>{t("tabs.guestName")}</label>
                   <input
                     autoFocus
                     type="text"
@@ -979,11 +980,11 @@ export function TabsScreen() {
                       })
                     }
                     className={FIELD_CLASS}
-                    placeholder="e.g. Ricky"
+                    placeholder={t("tabs.reservationGuestPlaceholder")}
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Party Size</label>
+                  <label className={LABEL_CLASS}>{t("tabs.partySize")}</label>
                   <input
                     type="number"
                     min="1"
@@ -998,7 +999,7 @@ export function TabsScreen() {
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Table</label>
+                  <label className={LABEL_CLASS}>{t("tabs.table")}</label>
                   <select
                     value={reservationDraft.tableNumber}
                     onChange={(event) =>
@@ -1017,7 +1018,7 @@ export function TabsScreen() {
                   </select>
                 </div>
                 <div className="col-span-2">
-                  <label className={LABEL_CLASS}>Date / Time</label>
+                  <label className={LABEL_CLASS}>{t("tabs.dateTime")}</label>
                   <input
                     type="datetime-local"
                     value={reservationDraft.reservedAt}
@@ -1031,7 +1032,7 @@ export function TabsScreen() {
                   />
                 </div>
                 <div className="col-span-2">
-                  <label className={LABEL_CLASS}>Notes (optional)</label>
+                  <label className={LABEL_CLASS}>{t("tabs.notesOptional")}</label>
                   <textarea
                     rows={2}
                     value={reservationDraft.notes}
@@ -1054,14 +1055,14 @@ export function TabsScreen() {
                       className="h-8 text-xs"
                       onClick={() => setReservationConflict(null)}
                     >
-                      Go back
+                      {t("tabs.goBack")}
                     </Button>
                     <Button
                       className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white"
                       disabled={savingReservation}
                       onClick={() => void saveReservation(true)}
                     >
-                      Save anyway
+                      {t("tabs.saveAnyway")}
                     </Button>
                   </div>
                 </div>
@@ -1075,7 +1076,7 @@ export function TabsScreen() {
                     setReservationConflict(null);
                   }}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
                 <Button
                   disabled={savingReservation}
@@ -1096,13 +1097,17 @@ export function TabsScreen() {
       {/* Seat onto occupied table */}
       <ConfirmDialog
         open={seatWarning !== null}
-        title="Table already has open tabs"
+        title={t("tabs.tableAlreadyOpen")}
         description={
           seatWarning
-            ? `Table ${seatWarning.tableNumber} has ${(groups.byTable.get(seatWarning.tableNumber) ?? []).length} open tab(s). Seating ${seatWarning.guestName} creates another independent tab and marks the reservation seated.`
+            ? t("tabs.seatWarningBody", {
+                table: seatWarning.tableNumber,
+                count: (groups.byTable.get(seatWarning.tableNumber) ?? []).length,
+                guest: seatWarning.guestName,
+              })
             : undefined
         }
-        confirmLabel="Seat anyway"
+        confirmLabel={t("tabs.seatAnyway")}
         pending={seating}
         onOpenChange={(open) => {
           if (!open && !seating) setSeatWarning(null);

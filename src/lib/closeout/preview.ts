@@ -1,4 +1,5 @@
 import type { PaymentType, ReversalRecord, SaleRecord } from "@/lib/types";
+import { centsToDecimal } from "@/lib/money";
 
 export const PAYMENT_METHODS: PaymentType[] = ["cash", "card", "ath_movil"];
 
@@ -129,7 +130,7 @@ export interface DayAggregate {
  * Z-report. Reuses the same local-day bounds as the closeout preview. */
 export function aggregateDay(
   sales: SaleRecord[],
-  reversals: ReversalRecord[],
+  _reversals: ReversalRecord[],
   businessDate: string,
 ): DayAggregate {
   const bounds = dayBounds(businessDate);
@@ -147,11 +148,10 @@ export function aggregateDay(
       else taxAgg.set(key, { name: tax.name, percentage: tax.percentage, amountCents: tax.amountCents });
     }
   }
-  void reversals;
   return { sales: daySales, paymentCounts, taxes: [...taxAgg.values()], tipCents };
 }
 
-const centsToDecimal = (cents: number): number => Math.round(cents) / 100;
+
 
 /** Easy2Bill StoredInvoiceItem shape (description/quantity/unitPrice/total). */
 export interface InvoiceItem {

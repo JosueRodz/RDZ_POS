@@ -1,15 +1,28 @@
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { Toaster } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { ManagerRoute } from "@/components/ManagerRoute";
 import { SessionGate } from "@/app/auth/SessionGate";
 import { RegisterScreen } from "@/app/register/RegisterScreen";
 import { TabsScreen } from "@/app/tabs/TabsScreen";
 import { CatalogScreen } from "@/app/catalog/CatalogScreen";
-import { CloseoutScreen } from "@/app/closeout/CloseoutScreen";
-import { ReversalsScreen } from "@/app/reversals/ReversalsScreen";
-import { ReportsScreen } from "@/app/reports/ReportsScreen";
-import { SettingsScreen } from "@/app/settings/SettingsScreen";
-import { StaffScreen } from "@/app/staff/StaffScreen";
+import { lazy, Suspense } from "react";
+
+const CloseoutScreen = lazy(() =>
+  import("@/app/closeout/CloseoutScreen").then((m) => ({ default: m.CloseoutScreen })),
+);
+const ReversalsScreen = lazy(() =>
+  import("@/app/reversals/ReversalsScreen").then((m) => ({ default: m.ReversalsScreen })),
+);
+const ReportsScreen = lazy(() =>
+  import("@/app/reports/ReportsScreen").then((m) => ({ default: m.ReportsScreen })),
+);
+const SettingsScreen = lazy(() =>
+  import("@/app/settings/SettingsScreen").then((m) => ({ default: m.SettingsScreen })),
+);
+const StaffScreen = lazy(() =>
+  import("@/app/staff/StaffScreen").then((m) => ({ default: m.StaffScreen })),
+);
 
 export default function App() {
   return (
@@ -21,14 +34,37 @@ export default function App() {
             <Route path="/register" element={<RegisterScreen />} />
             <Route path="/tabs" element={<TabsScreen />} />
             <Route path="/catalog" element={<CatalogScreen />} />
-            <Route path="/closeout" element={<CloseoutScreen />} />
-            <Route path="/reversals" element={<ReversalsScreen />} />
-            <Route path="/reports" element={<ReportsScreen />} />
+            <Route
+              path="/closeout"
+              element={
+                <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading…</div>}>
+                  <CloseoutScreen />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/reversals"
+              element={
+                <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading…</div>}>
+                  <ReversalsScreen />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/reports"
+              element={
+                <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading…</div>}>
+                  <ReportsScreen />
+                </Suspense>
+              }
+            />
             <Route
               path="/staff"
               element={
                 <ManagerRoute>
-                  <StaffScreen />
+                  <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading…</div>}>
+                    <StaffScreen />
+                  </Suspense>
                 </ManagerRoute>
               }
             />
@@ -36,13 +72,16 @@ export default function App() {
               path="/settings"
               element={
                 <ManagerRoute>
-                  <SettingsScreen />
+                  <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading…</div>}>
+                    <SettingsScreen />
+                  </Suspense>
                 </ManagerRoute>
               }
             />
           </Route>
         </Routes>
       </SessionGate>
+      <Toaster position="top-center" richColors closeButton />
     </HashRouter>
   );
 }

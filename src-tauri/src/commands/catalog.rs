@@ -11,16 +11,15 @@ pub fn catalog_payload(item: &CatalogItem) -> serde_json::Value {
     json!({
         "id": item.id,
         "name": item.name,
-        "nameEs": item.name_es,
         "price": super::sales::cents_to_decimal(item.price_cents),
         "taxable": item.taxable,
         "categoryId": item.category_id,
         "station": item.station,
         "status": item.status,
+        "manual86": item.manual_86,
         "modifiers": item.modifiers.iter().map(|m| json!({
             "id": m.id,
             "name": m.name,
-            "nameEs": m.name_es,
             "price": super::sales::cents_to_decimal(m.price_cents),
             "sort": m.sort,
         })).collect::<Vec<_>>(),
@@ -31,26 +30,26 @@ pub fn upsert_catalog_item_conn(conn: &Connection, item: &CatalogItem) -> Result
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     tx.execute(
         "INSERT INTO catalog_items
-           (id, name, name_es, price_cents, taxable, category_id, station, status, updated_at)
+           (id, name, price_cents, taxable, category_id, station, status, manual_86, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
-           name_es = excluded.name_es,
            price_cents = excluded.price_cents,
            taxable = excluded.taxable,
            category_id = excluded.category_id,
            station = excluded.station,
            status = excluded.status,
+           manual_86 = excluded.manual_86,
            updated_at = excluded.updated_at",
         params![
             item.id,
             item.name,
-            item.name_es,
             item.price_cents,
             item.taxable as i64,
             item.category_id,
             item.station,
             item.status,
+            item.manual_86 as i64,
             now_ms(),
         ],
     )
@@ -62,9 +61,9 @@ pub fn upsert_catalog_item_conn(conn: &Connection, item: &CatalogItem) -> Result
     .map_err(|e| e.to_string())?;
     for m in &item.modifiers {
         tx.execute(
-            "INSERT INTO catalog_modifiers (id, item_id, name, name_es, price_cents, sort)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![m.id, item.id, m.name, m.name_es, m.price_cents, m.sort],
+            "INSERT INTO catalog_modifiers (id, item_id, name, price_cents, sort)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![m.id, item.id, m.name, m.price_cents, m.sort],
         )
         .map_err(|e| e.to_string())?;
     }
@@ -91,7 +90,7 @@ pub fn set_catalog_status_conn(conn: &Connection, id: &str, status: &str) -> Res
 fn modifiers_for(conn: &Connection, item_id: &str) -> Result<Vec<CatalogModifier>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, name, name_es, price_cents, sort FROM catalog_modifiers
+            "SELECT id, name, price_cents, sort FROM catalog_modifiers
              WHERE item_id = ?1 ORDER BY sort, name",
         )
         .map_err(|e| e.to_string())?;
@@ -100,9 +99,8 @@ fn modifiers_for(conn: &Connection, item_id: &str) -> Result<Vec<CatalogModifier
             Ok(CatalogModifier {
                 id: row.get(0)?,
                 name: row.get(1)?,
-                name_es: row.get(2)?,
-                price_cents: row.get(3)?,
-                sort: row.get(4)?,
+                price_cents: row.get(2)?,
+                sort: row.get(3)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -111,10 +109,10 @@ fn modifiers_for(conn: &Connection, item_id: &str) -> Result<Vec<CatalogModifier
 
 pub fn list_catalog_conn(conn: &Connection, active_only: bool) -> Result<Vec<CatalogItem>, String> {
     let sql = if active_only {
-        "SELECT id, name, name_es, price_cents, taxable, category_id, station, status
+        "SELECT id, name, price_cents, taxable, category_id, station, status, manual_86
          FROM catalog_items WHERE status = 'active' ORDER BY name"
     } else {
-        "SELECT id, name, name_es, price_cents, taxable, category_id, station, status
+        "SELECT id, name, price_cents, taxable, category_id, station, status, manual_86
          FROM catalog_items ORDER BY name"
     };
     let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
@@ -124,12 +122,12 @@ pub fn list_catalog_conn(conn: &Connection, active_only: bool) -> Result<Vec<Cat
                 CatalogItem {
                     id: row.get(0)?,
                     name: row.get(1)?,
-                    name_es: row.get(2)?,
-                    price_cents: row.get(3)?,
-                    taxable: row.get::<_, i64>(4)? != 0,
-                    category_id: row.get(5)?,
-                    station: row.get(6)?,
-                    status: row.get(7)?,
+                    price_cents: row.get(2)?,
+                    taxable: row.get::<_, i64>(3)? != 0,
+                    category_id: row.get(4)?,
+                    station: row.get(5)?,
+                    status: row.get(6)?,
+                    manual_86: row.get::<_, i64>(7)? != 0,
                     modifiers: vec![],
                 },
                 row.get::<_, String>(0)?,
@@ -161,6 +159,27 @@ pub fn set_catalog_status(state: State<'_, DbState>, id: String, status: String)
     set_catalog_status_conn(&conn, &id, &status)
 }
 
+pub fn set_manual_86_conn(conn: &Connection, id: &str, manual_86: bool) -> Result<(), String> {
+    conn.execute(
+        "UPDATE catalog_items SET manual_86 = ?1, updated_at = ?2 WHERE id = ?3",
+        params![manual_86 as i64, now_ms(), id],
+    )
+    .map_err(|e| e.to_string())?;
+    if let Some(item) = list_catalog_conn(conn, false)?
+        .into_iter()
+        .find(|item| item.id == id)
+    {
+        requeue_conn(conn, "posCatalog", &item.id, &catalog_payload(&item))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_manual_86(state: State<'_, DbState>, id: String, manual86: bool) -> Result<(), String> {
+    let conn = super::lock_conn(&state)?;
+    set_manual_86_conn(&conn, &id, manual86)
+}
+
 #[tauri::command]
 pub fn list_catalog(
     state: State<'_, DbState>,
@@ -180,16 +199,15 @@ mod tests {
         CatalogItem {
             id: id.into(),
             name: "Burger".into(),
-            name_es: Some("Hamburguesa".into()),
             price_cents: 1099,
             taxable: true,
             category_id: Some("mains".into()),
             station: Some("kitchen".into()),
             status: "active".into(),
+            manual_86: false,
             modifiers: vec![CatalogModifier {
                 id: "mod-1".into(),
                 name: "Extra cheese".into(),
-                name_es: Some("Queso extra".into()),
                 price_cents: 150,
                 sort: 0,
             }],

@@ -135,8 +135,6 @@ pub struct CloseoutRecord {
 pub struct CatalogModifier {
     pub id: String,
     pub name: String,
-    #[serde(default)]
-    pub name_es: Option<String>,
     pub price_cents: i64,
     #[serde(default)]
     pub sort: i64,
@@ -147,8 +145,6 @@ pub struct CatalogModifier {
 pub struct CatalogItem {
     pub id: String,
     pub name: String,
-    #[serde(default)]
-    pub name_es: Option<String>,
     pub price_cents: i64,
     pub taxable: bool,
     #[serde(default)]
@@ -157,7 +153,27 @@ pub struct CatalogItem {
     pub station: Option<String>,
     pub status: String,
     #[serde(default)]
+    pub manual_86: bool,
+    #[serde(default)]
     pub modifiers: Vec<CatalogModifier>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecipeLine {
+    pub stock_item_id: String,
+    pub quantity: f64,
+    #[serde(default)]
+    pub usage_unit: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recipe {
+    pub catalog_item_id: String,
+    #[serde(default)]
+    pub lines: Vec<RecipeLine>,
+    pub updated_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -210,8 +226,6 @@ pub struct Category {
     pub id: String,
     pub name: String,
     #[serde(default)]
-    pub name_es: Option<String>,
-    #[serde(default)]
     pub sort: i64,
     #[serde(default)]
     pub created_at: i64,
@@ -227,8 +241,6 @@ pub struct InventoryItem {
     pub sku: Option<String>,
     pub name: String,
     #[serde(default)]
-    pub name_es: Option<String>,
-    #[serde(default)]
     pub category_id: Option<String>,
     pub unit: String,
     #[serde(default)]
@@ -240,9 +252,33 @@ pub struct InventoryItem {
     #[serde(default)]
     pub unit_cost_cents: i64,
     #[serde(default)]
+    pub par_level: f64,
+    #[serde(default)]
+    pub purchase_unit: Option<String>,
+    #[serde(default)]
+    pub purchase_to_stock: Option<f64>,
+    #[serde(default)]
+    pub usage_unit: Option<String>,
+    #[serde(default)]
+    pub supplier: Option<String>,
+    #[serde(default)]
     pub created_at: i64,
     #[serde(default)]
     pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogStockLink {
+    pub catalog_item_id: String,
+    pub stock_item_id: String,
+    #[serde(default = "default_link_qty")]
+    pub qty: f64,
+    pub updated_at: i64,
+}
+
+fn default_link_qty() -> f64 {
+    1.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

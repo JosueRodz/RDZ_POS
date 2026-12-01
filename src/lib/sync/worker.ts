@@ -1,6 +1,6 @@
 import { deleteDoc, doc, setDoc } from "firebase/firestore";
 import { getDb } from "@/lib/firebase/profile";
-import { COMPANIES_COLLECTION, companyCollection } from "@/lib/firebase/paths";
+import { COMPANIES_COLLECTION, companyCollection, POS_COLLECTIONS } from "@/lib/firebase/paths";
 import { pos } from "@/lib/tauri";
 import { useSync } from "@/store/sync";
 
@@ -11,23 +11,13 @@ type OutboxRoute =
   | { kind: "subcollection" }
   | { kind: "company"; merge: true };
 
-/** Explicit entity routing. Unknown types fail loudly instead of writing to an
- * unintended path. */
+/** Single-source entity routing — derived from Firebase POS_COLLECTIONS plus
+ * companyProfile (merge). Adding a collection to POS_COLLECTIONS automatically
+ * makes it a valid outbox route, preventing the past `invoices` missing-route bug. */
 const OUTBOX_ROUTES: Record<string, OutboxRoute> = {
-  posSales: { kind: "subcollection" },
-  posReversals: { kind: "subcollection" },
-  posTabs: { kind: "subcollection" },
-  posCloseouts: { kind: "subcollection" },
-  posCatalog: { kind: "subcollection" },
-  posInvoiceLinks: { kind: "subcollection" },
-  invoices: { kind: "subcollection" },
-  expenses: { kind: "subcollection" },
-  posStaff: { kind: "subcollection" },
-  posSettings: { kind: "subcollection" },
-  posCategories: { kind: "subcollection" },
-  posInventory: { kind: "subcollection" },
-  posStockMovements: { kind: "subcollection" },
-  posReservations: { kind: "subcollection" },
+  ...Object.fromEntries(
+    Object.values(POS_COLLECTIONS).map((name) => [name, { kind: "subcollection" as const }]),
+  ),
   companyProfile: { kind: "company", merge: true },
 };
 

@@ -57,7 +57,7 @@ export function ItemDialog({ item, open, onOpenChange, onAdd }: ItemDialogProps)
       <DialogContent className="max-w-md p-5 py-3 rounded-lg bg-white">
         <DialogHeader className="pb-2">
           <DialogTitle className="text-lg font-bold text-gray-800">
-            {localizedItemName(item, locale)}
+            {localizedItemName(item)}
           </DialogTitle>
         </DialogHeader>
 
@@ -98,7 +98,7 @@ export function ItemDialog({ item, open, onOpenChange, onAdd }: ItemDialogProps)
                 </span>
                 {item.modifiers.map((m) => {
                   const checked = selectedModifiers.includes(m.id);
-                  const label = locale === "es" && m.nameEs ? m.nameEs : m.name;
+                  const label = m.name;
                   return (
                     <Button
                       key={m.id}

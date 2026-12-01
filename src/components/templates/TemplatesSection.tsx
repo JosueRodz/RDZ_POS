@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RotateCcw, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
 import {
   cloneTemplates,
   DEFAULT_TEMPLATES,
@@ -18,6 +19,7 @@ import {
   type ReceiptInput,
   type ZReportData,
 } from "@/lib/print/tickets";
+import { parsePreviewText, type PreviewSegment } from "@/lib/print/preview-segments";
 
 const FIELD_CLASS =
   "w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm";
@@ -25,10 +27,10 @@ const LABEL_CLASS =
   "block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1";
 const SECTION_CARD = "bg-white border border-gray-100 rounded-2xl p-5 shadow-sm";
 
-const KINDS: { id: TemplateKind; label: string }[] = [
-  { id: "kitchen", label: "Kitchen" },
-  { id: "receipt", label: "Receipt" },
-  { id: "report", label: "Report (Z)" },
+const KINDS: { id: TemplateKind; label: "templates.kitchen" | "templates.receipt" | "templates.report" }[] = [
+  { id: "kitchen", label: "templates.kitchen" },
+  { id: "receipt", label: "templates.receipt" },
+  { id: "report", label: "templates.report" },
 ];
 
 const SAMPLE_LINES = [
@@ -108,11 +110,13 @@ function sampleReport(t: Templates): string {
 }
 
 export function TemplatesSection() {
+  const t = useI18n((s) => s.t);
   const [saved, setSaved] = useState<Templates>(cloneTemplates(DEFAULT_TEMPLATES));
   const [draft, setDraft] = useState<Templates>(cloneTemplates(DEFAULT_TEMPLATES));
   const [kind, setKind] = useState<TemplateKind>("kitchen");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [paperWidth, setPaperWidth] = useState<42 | 32>(42);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -159,7 +163,7 @@ export function TemplatesSection() {
     try {
       await saveTemplates(draft);
       setSaved(cloneTemplates(draft));
-      toast.success("Templates saved");
+      toast.success(t("templates.saved"));
     } catch (err) {
       toast.error(String(err));
     } finally {
@@ -167,18 +171,38 @@ export function TemplatesSection() {
     }
   }
 
-  const preview =
+  const previewText =
     kind === "kitchen"
       ? sampleKitchen(draft)
       : kind === "receipt"
         ? sampleReceipt(draft)
         : sampleReport(draft);
+  const preview = useMemo(() => {
+    const parsed = parsePreviewText(previewText);
+    // The sentinel is only prepended at enqueue time; the template toggle
+    // drives the preview (only the receipt tab exposes it).
+    return { logo: parsed.logo || active.logo === true, segments: parsed.segments };
+  }, [previewText, active.logo]);
+
+  function segmentClass(segment: PreviewSegment): string {
+    const classes = ["whitespace-pre-wrap break-words"];
+    if (segment.align === "center") classes.push("text-center");
+    else if (segment.align === "right") classes.push("text-right");
+    else classes.push("text-left");
+    if (segment.size === "double") classes.push("text-[22px] leading-none font-bold");
+    else if (segment.size === "tall") classes.push("text-[22px] leading-none");
+    else if (segment.size === "wide") classes.push("text-[11px] font-bold tracking-widest");
+    else classes.push("text-[11px]");
+    if (segment.bold && segment.size !== "double") classes.push("font-bold");
+    if (segment.inverse) classes.push("bg-black text-white px-1 inline-block");
+    return classes.join(" ");
+  }
 
   return (
     <section className="space-y-6">
       <div className={SECTION_CARD}>
         <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-          <h2 className="text-lg font-bold text-gray-900">Ticket Templates</h2>
+          <h2 className="text-lg font-bold text-gray-900">{t("templates.title")}</h2>
           <div className="flex gap-2">
             {KINDS.map((entry) => (
               <Button
@@ -190,39 +214,152 @@ export function TemplatesSection() {
                     : "h-auto px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition"
                 }
               >
-                {entry.label}
+                {t(entry.label)}
               </Button>
             ))}
           </div>
         </div>
 
         {loading ? (
-          <p className="text-sm text-gray-400">Loading templates.</p>
+          <p className="text-sm text-gray-400">{t("templates.loading")}</p>
         ) : (
           <div className="grid md:grid-cols-2 gap-5">
             <div className="space-y-4">
               <div>
-                <label className={LABEL_CLASS}>Header lines</label>
+                <label className={LABEL_CLASS}>{t("templates.header")}</label>
                 <textarea
                   rows={2}
                   value={active.header}
                   onChange={(event) => patch({ header: event.target.value })}
                   className={`${FIELD_CLASS} resize-none`}
-                  placeholder="Optional text above the ticket (e.g. branch name)"
+                  placeholder={t("templates.headerPh")}
                 />
               </div>
               <div>
-                <label className={LABEL_CLASS}>Footer lines</label>
+                <label className={LABEL_CLASS}>{t("templates.footer")}</label>
                 <textarea
                   rows={2}
                   value={active.footer}
                   onChange={(event) => patch({ footer: event.target.value })}
                   className={`${FIELD_CLASS} resize-none`}
-                  placeholder="Optional text below the ticket"
+                  placeholder={t("templates.footerPh")}
                 />
               </div>
               <div>
-                <label className={LABEL_CLASS}>Fields to show</label>
+                <label className={LABEL_CLASS}>{t("templates.headerAlign")}</label>
+                <div className="flex gap-2">
+                  {(
+                    [
+                      { id: "left", label: "templates.alignLeft" },
+                      { id: "center", label: "templates.alignCenter" },
+                      { id: "right", label: "templates.alignRight" },
+                    ] as const
+                  ).map(({ id, label }) => (
+                    <Button
+                      key={id}
+                      onClick={() => patch({ headerAlign: id })}
+                      className={
+                        active.headerAlign === id
+                          ? "h-auto px-3 py-1.5 rounded-full bg-orange-500 text-white text-xs font-bold shadow-sm"
+                          : "h-auto px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition"
+                      }
+                    >
+                      {t(label)}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              {kind === "receipt" ? (
+                <label
+                  className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer"
+                  title={t("templates.logoHint")}
+                >
+                  <input
+                    type="checkbox"
+                    checked={active.logo ?? false}
+                    onChange={() => patch({ logo: !(active.logo ?? false) })}
+                    className="h-4 w-4 mt-0.5 rounded accent-orange-500"
+                  />
+                  <span>
+                    {t("templates.logo")}
+                    <span className="block text-xs text-gray-400">{t("templates.logoHint")}</span>
+                  </span>
+                </label>
+              ) : null}
+              {kind === "receipt" || kind === "report" ? (
+                <div className="space-y-2">
+                  <div>
+                    <label className={LABEL_CLASS}>{t("templates.totalsSize")}</label>
+                    <div className="flex gap-2">
+                      {(
+                        [
+                          { id: "normal", label: "templates.sizeNormal" },
+                          { id: "double", label: "templates.sizeDouble" },
+                        ] as const
+                      ).map(({ id, label }) => (
+                        <Button
+                          key={id}
+                          onClick={() => patch({ totalsSize: id })}
+                          className={
+                            active.totalsSize === id
+                              ? "h-auto px-3 py-1.5 rounded-full bg-orange-500 text-white text-xs font-bold shadow-sm"
+                              : "h-auto px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition"
+                          }
+                        >
+                          {t(label)}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={active.totalsBold}
+                      onChange={() => patch({ totalsBold: !active.totalsBold })}
+                      className="h-4 w-4 rounded accent-orange-500"
+                    />
+                    {t("templates.totalsBold")}
+                  </label>
+                </div>
+              ) : null}
+              {kind === "kitchen" ? (
+                <div className="space-y-2">
+                  <div>
+                    <label className={LABEL_CLASS}>{t("templates.kitchenItemSize")}</label>
+                    <div className="flex gap-2">
+                      {(
+                        [
+                          { id: "normal", label: "templates.sizeNormal" },
+                          { id: "tall", label: "templates.sizeTall" },
+                        ] as { id: "normal" | "tall"; label: "templates.sizeNormal" | "templates.sizeTall" }[]
+                      ).map(({ id, label }) => (
+                        <Button
+                          key={id}
+                          onClick={() => patch({ kitchenItemSize: id })}
+                          className={
+                            active.kitchenItemSize === id
+                              ? "h-auto px-3 py-1.5 rounded-full bg-orange-500 text-white text-xs font-bold shadow-sm"
+                              : "h-auto px-3 py-1.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-100 transition"
+                          }
+                        >
+                          {t(label)}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={active.kitchenNotesInverse}
+                      onChange={() => patch({ kitchenNotesInverse: !active.kitchenNotesInverse })}
+                      className="h-4 w-4 rounded accent-orange-500"
+                    />
+                    {t("templates.kitchenNotesInverse")}
+                  </label>
+                </div>
+              ) : null}
+              <div>
+                <label className={LABEL_CLASS}>{t("templates.fields")}</label>
                 <div className="grid grid-cols-1 gap-1.5">
                   {FIELD_KEYS[kind].map((field) => (
                     <label
@@ -235,7 +372,7 @@ export function TemplatesSection() {
                         onChange={() => toggleField(field.key)}
                         className="h-4 w-4 rounded accent-orange-500"
                       />
-                      {field.label}
+                      {t(field.label)}
                     </label>
                   ))}
                 </div>
@@ -247,29 +384,75 @@ export function TemplatesSection() {
                   className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50 flex items-center gap-2"
                 >
                   <Save className="w-4 h-4" />
-                  {saving ? "Saving." : "Save Template"}
+                  {saving ? t("settings.saving") : t("templates.saveTemplate")}
                 </Button>
                 <Button
                   variant="ghost"
                   onClick={resetKind}
                   className="h-auto px-3 py-2 rounded-lg text-gray-500 hover:bg-gray-100 flex items-center gap-2"
                 >
-                  <RotateCcw className="w-4 h-4" /> Reset to default
+                  <RotateCcw className="w-4 h-4" /> {t("templates.resetDefault")}
                 </Button>
                 {dirty ? (
-                  <span className="text-xs font-medium text-amber-600">Unsaved changes</span>
+                  <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span>
                 ) : null}
               </div>
             </div>
 
             <div>
-              <label className={LABEL_CLASS}>Preview</label>
-              <pre className="bg-gray-900 text-gray-100 rounded-xl p-4 text-[11px] leading-relaxed whitespace-pre-wrap font-mono max-h-[26rem] overflow-y-auto">
-                {preview}
-              </pre>
+              <div className="flex items-center justify-between mb-1">
+                <label className={LABEL_CLASS}>{t("templates.preview")}</label>
+                <div className="flex gap-1">
+                  {([80, 58] as const).map((mm) => (
+                    <Button
+                      key={mm}
+                      onClick={() => setPaperWidth(mm === 80 ? 42 : 32)}
+                      className={
+                        (mm === 80 ? 42 : 32) === paperWidth
+                          ? "h-auto px-2 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-bold shadow-sm"
+                          : "h-auto px-2 py-0.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-[10px] font-medium hover:bg-gray-100 transition"
+                      }
+                    >
+                      {t(mm === 80 ? "templates.width80" : "templates.width58")}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <div className="bg-gray-200 rounded-xl p-4 flex justify-center max-h-[26rem] overflow-y-auto">
+                <div
+                  className="bg-white text-gray-900 shadow-md font-mono p-3 overflow-hidden"
+                  style={{ width: `${paperWidth}ch`, fontSize: 11, lineHeight: 1.5 }}
+                >
+                  {preview.logo ? (
+                    <img
+                      src="/rdz-pos-monogram-1l.webp"
+                      alt="RDZ"
+                      className="mx-auto mb-1"
+                      style={{ width: "64%" }}
+                    />
+                  ) : null}
+                  {preview.segments.map((segment, i) =>
+                    segment.rule ? (
+                      <div
+                        key={i}
+                        className={segment.rule === "double" ? "border-t-4 border-double border-gray-900 my-1" : "border-t border-gray-900 my-1"}
+                      />
+                    ) : segment.right !== undefined ? (
+                      <div key={i} className={`flex items-baseline gap-1 ${segment.align === "center" ? "justify-center" : segment.align === "right" ? "justify-end" : ""}`}>
+                        <span className={segmentClass({ ...segment, right: undefined })}>{segment.left}</span>
+                        <span aria-hidden className="flex-1 border-b border-dotted border-gray-400 -translate-y-0.5" />
+                        <span className={segmentClass({ ...segment, left: segment.right ?? "" })}>{segment.right}</span>
+                      </div>
+                    ) : (
+                      <div key={i} className={segmentClass(segment)}>
+                        {segment.left}
+                      </div>
+                    ),
+                  )}
+                </div>
+              </div>
               <p className="text-xs text-gray-400 mt-2">
-                Sample data. The header line prints double-size; "== x ==" adds a
-                rule.
+                {t("templates.sampleNote")}
               </p>
             </div>
           </div>

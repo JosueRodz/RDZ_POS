@@ -5,7 +5,7 @@
 pub mod escpos;
 pub mod tcp;
 
-pub use escpos::{render_ticket, TicketLine};
+pub use escpos::{render_ticket_with, parse_marker, RenderOptions, TicketLine, LOGO_SENTINEL};
 
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,20 @@ pub struct PrinterConfig {
     pub port: u16,
     #[serde(default = "default_width")]
     pub width: usize,
+    /// Print the receipt logo bitmap (`GS v 0`). Default off: printers
+    /// without raster support print the raw bytes as garbage text, so this
+    /// is opt-in per printer after verifying on a test ticket.
+    #[serde(default = "default_false")]
+    pub logo_bitmap: bool,
+    /// Latin-1 code page (`ESC t`, CP850) so accents print as written.
+    /// Default off: unknown printers keep the safe ASCII sanitize path.
+    /// Verify against the real printer model before enabling.
+    #[serde(default)]
+    pub latin1: bool,
+    /// Inverse print (`GS B`) for kitchen notes/allergy flags.
+    /// Default on; the `!!` text prefix is always kept as fallback.
+    #[serde(default = "default_true")]
+    pub inverse: bool,
 }
 
 fn default_port() -> u16 {
@@ -42,6 +56,14 @@ fn default_port() -> u16 {
 
 fn default_width() -> usize {
     42
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_false() -> bool {
+    false
 }
 
 impl PrinterConfig {
@@ -66,6 +88,18 @@ impl PrinterConfig {
                 .filter(|w| (24..=80).contains(w))
                 .unwrap_or_else(default_width),
             host,
+            logo_bitmap: value
+                .get("logoBitmap")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            latin1: value
+                .get("latin1")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            inverse: value
+                .get("inverse")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
         })
     }
 }

@@ -277,11 +277,11 @@ export function CloseoutScreen() {
       <header className="h-20 bg-white border-b border-gray-200 px-6 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">
           <TableIcon className="w-6 h-6 text-orange-500" />
-          <h1 className="text-xl font-bold text-gray-900">Close Register</h1>
+          <h1 className="text-xl font-bold text-gray-900">{t("closeout.closeRegister")}</h1>
         </div>
         <Button
           variant="ghost"
-          title="Refresh"
+          title={t("common.refresh")}
           onClick={() => void load()}
           className="p-2 hover:bg-gray-100 rounded-full"
         >
@@ -305,7 +305,7 @@ export function CloseoutScreen() {
                 onClick={() => navigate("/tabs")}
                 className="h-auto px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-700 shrink-0"
               >
-                Go to Tables
+                {t("closeout.goToTables")}
               </Button>
             </div>
           ) : null}
@@ -313,12 +313,12 @@ export function CloseoutScreen() {
           {/* Close card */}
           <div className={SECTION_CARD}>
             <h2 className="text-lg font-bold text-gray-900 mb-4">
-              Daily Reconciliation
+              {t("closeout.dailyReconciliation")}
             </h2>
 
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div>
-                <label className={LABEL_CLASS}>Business Date</label>
+                <label className={LABEL_CLASS}>{t("closeout.businessDate")}</label>
                 <input
                   type="date"
                   value={businessDate}
@@ -328,7 +328,7 @@ export function CloseoutScreen() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={LABEL_CLASS}>Float ($)</label>
+                  <label className={LABEL_CLASS}>{t("closeout.float")}</label>
                   <input
                     type="number"
                     min="0"
@@ -340,7 +340,7 @@ export function CloseoutScreen() {
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Variance Tol.</label>
+                  <label className={LABEL_CLASS}>{t("closeout.varianceTol")}</label>
                   <input
                     type="number"
                     min="0"
@@ -373,7 +373,7 @@ export function CloseoutScreen() {
                 preview.deductionsByPayment.card > 0 ||
                 preview.deductionsByPayment.ath_movil > 0) ? (
                 <div className="flex justify-between text-xs text-red-600">
-                  <span>Refunds / payouts</span>
+                  <span>{t("closeout.refundsPayouts")}</span>
                   <span>
                     cash -{money(preview.deductionsByPayment.cash)} · card -
                     {money(preview.deductionsByPayment.card)}
@@ -382,7 +382,7 @@ export function CloseoutScreen() {
               ) : null}
               <div className="flex justify-between border-t border-gray-200 pt-2">
                 <span className="font-medium text-gray-600">
-                  Expected cash (incl. {money(floatCents)} float)
+                  {t("closeout.expectedCash", { float: money(floatCents) })}
                 </span>
                 <span className="font-bold text-gray-900">
                   {money(preview.expectedCashCents)}
@@ -392,7 +392,7 @@ export function CloseoutScreen() {
 
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div>
-                <label className={LABEL_CLASS}>Counted Cash ($)</label>
+                <label className={LABEL_CLASS}>{t("closeout.countedCash")}</label>
                 <input
                   type="number"
                   min="0"
@@ -404,26 +404,26 @@ export function CloseoutScreen() {
                 />
               </div>
               <div className="flex flex-col justify-end pb-1">
-                <span className={LABEL_CLASS}>Variance</span>
+                <span className={LABEL_CLASS}>{t("closeout.variance")}</span>
                 <span className={`text-xl font-bold leading-none ${varianceClass}`}>
                   {variance === null
                     ? "--"
                     : variance === 0
                       ? "Balanced"
-                      : `${variance > 0 ? "Over " : "Short "}${money(Math.abs(variance))}`}
+                      : `${variance > 0 ? t("closeout.over") : t("closeout.short")}${money(Math.abs(variance))}`}
                 </span>
               </div>
             </div>
 
             {preview.needsReason ? (
               <div className="mb-4">
-                <label className={LABEL_CLASS}>Variance reason (required)</label>
+                <label className={LABEL_CLASS}>{t("closeout.varianceReason")}</label>
                 <textarea
                   rows={2}
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}
                   className={`${FIELD_CLASS} resize-none`}
-                  placeholder="e.g. short $3.50 - probable unrecorded comp"
+                  placeholder={t("closeout.reasonPlaceholder")}
                 />
               </div>
             ) : null}
@@ -448,7 +448,7 @@ export function CloseoutScreen() {
           {/* History */}
           <div className={SECTION_CARD}>
             <h2 className="text-lg font-bold text-gray-900 mb-4">
-              {t("nav.closeout")} History
+              {t("nav.closeout")} {t("closeout.history")}
             </h2>
             {closeouts.length === 0 ? (
               <p className="text-sm text-gray-400 py-4 text-center">
@@ -474,7 +474,7 @@ export function CloseoutScreen() {
                           </span>
                           {authoritative ? (
                             <span className="bg-green-50 border border-green-200 text-green-700 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
-                              Latest
+                              {t("closeout.latest")}
                             </span>
                           ) : null}
                         </div>
@@ -499,7 +499,7 @@ export function CloseoutScreen() {
                           className="h-auto px-2.5 py-1 rounded-lg text-xs font-bold text-gray-600 border-gray-200 hover:bg-gray-50 flex items-center gap-1.5"
                         >
                           <Printer className="w-3.5 h-3.5" />
-                          {printingZ === record.id ? "Queuing." : "Print Z"}
+                          {printingZ === record.id ? t("closeout.queuing") : t("closeout.printZ")}
                         </Button>
                       </div>
                     </li>

@@ -3,25 +3,29 @@ use serde_json::{json, Value};
 use tauri::State;
 
 use crate::db::{now_ms, DbState};
-use crate::models::{CountLine, InventoryCount, InventoryItem, StockMovement};
+use crate::models::{CatalogStockLink, CountLine, InventoryCount, InventoryItem, StockMovement};
 
 use super::outbox::{enqueue_conn, requeue_conn};
 
 pub const UNITS: &[&str] = &["pcs", "kg", "g", "L", "mL", "box"];
-pub const MOVEMENT_KINDS: &[&str] = &["add", "remove", "waste"];
+pub const MOVEMENT_KINDS: &[&str] = &["add", "remove", "waste", "sale", "count-adjustment"];
 
 pub fn inventory_payload(item: &InventoryItem) -> serde_json::Value {
     json!({
         "id": item.id,
         "sku": item.sku,
         "name": item.name,
-        "nameEs": item.name_es,
         "categoryId": item.category_id,
         "unit": item.unit,
         "quantity": item.quantity,
         "minThreshold": item.min_threshold,
         "active": item.active,
         "unitCostCents": item.unit_cost_cents,
+        "parLevel": item.par_level,
+        "purchaseUnit": item.purchase_unit,
+        "purchaseToStock": item.purchase_to_stock,
+        "usageUnit": item.usage_unit,
+        "supplier": item.supplier,
         "createdAt": item.created_at,
         "updatedAt": item.updated_at,
     })
@@ -49,7 +53,7 @@ fn now_iso(conn: &Connection) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
-fn validate_unit(unit: &str) -> Result<(), String> {
+pub(crate) fn validate_unit(unit: &str) -> Result<(), String> {
     if UNITS.contains(&unit) {
         Ok(())
     } else {
@@ -71,8 +75,22 @@ pub fn upsert_inventory_item_conn(
         return Err("Stock item name is required".into());
     }
     validate_unit(&input.unit)?;
-    if !input.quantity.is_finite() || !input.min_threshold.is_finite() {
-        return Err("Quantity and threshold must be finite numbers".into());
+    if let Some(u) = input.purchase_unit.as_deref().filter(|v| !v.trim().is_empty()) {
+        validate_unit(u)?;
+    }
+    if let Some(u) = input.usage_unit.as_deref().filter(|v| !v.trim().is_empty()) {
+        validate_unit(u)?;
+    }
+    if !input.quantity.is_finite() || !input.min_threshold.is_finite() || !input.par_level.is_finite() {
+        return Err("Quantity, threshold and par level must be finite numbers".into());
+    }
+    if input.par_level < 0.0 {
+        return Err("Par level must be zero or more".into());
+    }
+    if input.purchase_unit.as_deref().is_some_and(|v| !v.trim().is_empty())
+        && !matches!(input.purchase_to_stock, Some(f) if f.is_finite() && f > 0.0)
+    {
+        return Err("Purchase conversion must be a positive number of stock units".into());
     }
 
     let existing_created: Option<i64> = conn
@@ -94,13 +112,17 @@ pub fn upsert_inventory_item_conn(
         id: id.clone(),
         sku: input.sku.clone().filter(|v| !v.trim().is_empty()),
         name: name.to_string(),
-        name_es: input.name_es.clone().filter(|v| !v.trim().is_empty()),
         category_id: input.category_id.clone().filter(|v| !v.trim().is_empty()),
         unit: input.unit.clone(),
         quantity: input.quantity,
         min_threshold: input.min_threshold,
         active: input.active,
         unit_cost_cents: if input.unit_cost_cents > 0 { input.unit_cost_cents } else { 0 },
+        par_level: input.par_level,
+        purchase_unit: input.purchase_unit.clone().filter(|x| !x.trim().is_empty()),
+        purchase_to_stock: input.purchase_to_stock,
+        usage_unit: input.usage_unit.clone().filter(|x| !x.trim().is_empty()),
+        supplier: input.supplier.clone().filter(|x| !x.trim().is_empty()),
         created_at,
         updated_at: now,
     };
@@ -108,30 +130,39 @@ pub fn upsert_inventory_item_conn(
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     tx.execute(
         "INSERT INTO inventory_items
-           (id, sku, name, name_es, category_id, unit, quantity, min_threshold,
-            active, unit_cost_cents, updated_at, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+           (id, sku, name, category_id, unit, quantity, min_threshold,
+            active, unit_cost_cents, par_level, purchase_unit, purchase_to_stock,
+            usage_unit, supplier, updated_at, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT(id) DO UPDATE SET
            sku = excluded.sku,
            name = excluded.name,
-           name_es = excluded.name_es,
            category_id = excluded.category_id,
            unit = excluded.unit,
            min_threshold = excluded.min_threshold,
            active = excluded.active,
            unit_cost_cents = excluded.unit_cost_cents,
+           par_level = excluded.par_level,
+           purchase_unit = excluded.purchase_unit,
+           purchase_to_stock = excluded.purchase_to_stock,
+           usage_unit = excluded.usage_unit,
+           supplier = excluded.supplier,
            updated_at = excluded.updated_at",
         params![
             item.id,
             item.sku,
             item.name,
-            item.name_es,
             item.category_id,
             item.unit,
             item.quantity,
             item.min_threshold,
             item.active as i64,
             item.unit_cost_cents,
+            item.par_level,
+            item.purchase_unit,
+            item.purchase_to_stock,
+            item.usage_unit,
+            item.supplier,
             item.updated_at,
             item.created_at,
         ],
@@ -144,8 +175,9 @@ pub fn upsert_inventory_item_conn(
 
 fn inventory_item_conn(conn: &Connection, id: &str) -> Result<InventoryItem, String> {
     conn.query_row(
-        "SELECT id, sku, name, name_es, category_id, unit, quantity, min_threshold,
-                active, unit_cost_cents, created_at, updated_at
+        "SELECT id, sku, name, category_id, unit, quantity, min_threshold,
+                active, unit_cost_cents, created_at, updated_at,
+                 par_level, purchase_unit, purchase_to_stock, usage_unit, supplier
          FROM inventory_items WHERE id = ?1",
         params![id],
         |row| {
@@ -153,15 +185,19 @@ fn inventory_item_conn(conn: &Connection, id: &str) -> Result<InventoryItem, Str
                 id: row.get(0)?,
                 sku: row.get(1)?,
                 name: row.get(2)?,
-                name_es: row.get(3)?,
-                category_id: row.get(4)?,
-                unit: row.get(5)?,
-                quantity: row.get(6)?,
-                min_threshold: row.get(7)?,
-                active: row.get::<_, i64>(8)? != 0,
-                unit_cost_cents: row.get(9)?,
-                created_at: row.get(10)?,
-                updated_at: row.get(11)?,
+                category_id: row.get(3)?,
+                unit: row.get(4)?,
+                quantity: row.get(5)?,
+                min_threshold: row.get(6)?,
+                active: row.get::<_, i64>(7)? != 0,
+                unit_cost_cents: row.get(8)?,
+                par_level: row.get(11)?,
+                purchase_unit: row.get(12)?,
+                purchase_to_stock: row.get(13)?,
+                usage_unit: row.get(14)?,
+                supplier: row.get(15)?,
+                created_at: row.get(9)?,
+                updated_at: row.get(10)?,
             })
         },
     )
@@ -170,12 +206,14 @@ fn inventory_item_conn(conn: &Connection, id: &str) -> Result<InventoryItem, Str
 
 pub fn list_inventory_conn(conn: &Connection, active_only: bool) -> Result<Vec<InventoryItem>, String> {
     let sql = if active_only {
-        "SELECT id, sku, name, name_es, category_id, unit, quantity, min_threshold,
-                active, unit_cost_cents, created_at, updated_at
+        "SELECT id, sku, name, category_id, unit, quantity, min_threshold,
+                active, unit_cost_cents, created_at, updated_at,
+                 par_level, purchase_unit, purchase_to_stock, usage_unit, supplier
          FROM inventory_items WHERE active = 1 ORDER BY name"
     } else {
-        "SELECT id, sku, name, name_es, category_id, unit, quantity, min_threshold,
-                active, unit_cost_cents, created_at, updated_at
+        "SELECT id, sku, name, category_id, unit, quantity, min_threshold,
+                active, unit_cost_cents, created_at, updated_at,
+                 par_level, purchase_unit, purchase_to_stock, usage_unit, supplier
          FROM inventory_items ORDER BY name"
     };
     let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
@@ -185,19 +223,181 @@ pub fn list_inventory_conn(conn: &Connection, active_only: bool) -> Result<Vec<I
                 id: row.get(0)?,
                 sku: row.get(1)?,
                 name: row.get(2)?,
-                name_es: row.get(3)?,
-                category_id: row.get(4)?,
-                unit: row.get(5)?,
-                quantity: row.get(6)?,
-                min_threshold: row.get(7)?,
-                active: row.get::<_, i64>(8)? != 0,
-                unit_cost_cents: row.get(9)?,
-                created_at: row.get(10)?,
-                updated_at: row.get(11)?,
+                category_id: row.get(3)?,
+                unit: row.get(4)?,
+                quantity: row.get(5)?,
+                min_threshold: row.get(6)?,
+                active: row.get::<_, i64>(7)? != 0,
+                unit_cost_cents: row.get(8)?,
+                par_level: row.get(11)?,
+                purchase_unit: row.get(12)?,
+                purchase_to_stock: row.get(13)?,
+                usage_unit: row.get(14)?,
+                supplier: row.get(15)?,
+                created_at: row.get(9)?,
+                updated_at: row.get(10)?,
             })
         })
         .map_err(|e| e.to_string())?;
     Ok(rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?)
+}
+
+/// Deduct stock for every sale line inside the caller's transaction (used by
+/// create_sale: atomic, idempotent via the sale-exists early return). Never
+/// blocks the sale: stock may go negative and shows as critical/low in the UI.
+///
+/// Resolution order per catalog item:
+/// 1. If a recipe exists (1-many), deduct each ingredient line (light or full).
+/// 2. Else if a 1:1 `catalog_stock_links` row exists, deduct that (sellable).
+/// 3. Else nothing (no-recipe dish — counts handle it).
+pub fn deduct_linked_stock_tx(
+    tx: &rusqlite::Transaction<'_>,
+    sale_id: &str,
+    staff_id: &str,
+    lines: &[(String, f64)],
+) -> Result<(), String> {
+    for (catalog_item_id, line_qty) in lines {
+        if !line_qty.is_finite() || *line_qty <= 0.0 {
+            continue;
+        }
+        // Try recipe first.
+        let recipe_json: Option<String> = tx
+            .query_row(
+                "SELECT lines_json FROM recipes WHERE catalog_item_id = ?1",
+                rusqlite::params![catalog_item_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some(json) = recipe_json {
+            let recipe_lines: Vec<crate::models::RecipeLine> =
+                serde_json::from_str(&json).unwrap_or_default();
+            if !recipe_lines.is_empty() {
+                let reason = format!("Sale {}", sale_id.chars().take(8).collect::<String>());
+                for recipe_line in recipe_lines {
+                    if !recipe_line.quantity.is_finite() || recipe_line.quantity <= 0.0 {
+                        continue;
+                    }
+                    let take = line_qty * recipe_line.quantity;
+                    let stock_row: Option<(f64, String, i64)> = tx
+                        .query_row(
+                            "SELECT quantity, unit, unit_cost_cents FROM inventory_items WHERE id = ?1",
+                            rusqlite::params![recipe_line.stock_item_id],
+                            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                        )
+                        .optional()
+                        .map_err(|e| e.to_string())?;
+                    let Some((qty, unit, cost)) = stock_row else { continue };
+                    let now = now_ms();
+                    tx.execute(
+                        "UPDATE inventory_items SET quantity = ?1, updated_at = ?2 WHERE id = ?3",
+                        rusqlite::params![qty - take, now, recipe_line.stock_item_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    let movement_id = format!("mov-{}", uuid::Uuid::new_v4());
+                    tx.execute(
+                        "INSERT INTO stock_movements
+                           (id, item_id, kind, quantity, unit, reason, note, staff_id,
+                            unit_cost_cents, vendor, expense_category, created_at)
+                         VALUES (?1, ?2, 'sale', ?3, ?4, ?5, NULL, ?6, ?7, NULL, NULL, ?8)",
+                        rusqlite::params![
+                            movement_id,
+                            recipe_line.stock_item_id,
+                            take,
+                            unit,
+                            reason,
+                            staff_id,
+                            cost,
+                            now_iso(tx)?,
+                        ],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    let movement = StockMovement {
+                        id: movement_id,
+                        item_id: recipe_line.stock_item_id.clone(),
+                        kind: "sale".into(),
+                        quantity: take,
+                        unit,
+                        reason: reason.clone(),
+                        note: None,
+                        staff_id: Some(staff_id.to_string()),
+                        unit_cost_cents: cost,
+                        vendor: None,
+                        expense_category: None,
+                        created_at: now_iso(tx)?,
+                    };
+                    enqueue_conn(&tx, "posStockMovements", &movement.id, &movement.id, &movement_payload(&movement))?;
+                    let updated = inventory_item_conn(&tx, &movement.item_id)?;
+                    requeue_conn(&tx, "posInventory", &updated.id, &inventory_payload(&updated))?;
+                }
+                continue;
+            }
+        }
+        // Fallback: 1:1 sellable link.
+        let link: Option<(String, f64)> = tx
+            .query_row(
+                "SELECT stock_item_id, qty FROM catalog_stock_links WHERE catalog_item_id = ?1",
+                rusqlite::params![catalog_item_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some((stock_id, per_unit)) = link else { continue };
+        if !per_unit.is_finite() || per_unit <= 0.0 {
+            continue;
+        }
+        let (qty, unit, cost): (f64, String, i64) = tx
+            .query_row(
+                "SELECT quantity, unit, unit_cost_cents FROM inventory_items WHERE id = ?1",
+                rusqlite::params![stock_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(|e| e.to_string())?;
+        let take = line_qty * per_unit;
+        let reason = format!("Sale {}", sale_id.chars().take(8).collect::<String>());
+        let now = now_ms();
+        tx.execute(
+            "UPDATE inventory_items SET quantity = ?1, updated_at = ?2 WHERE id = ?3",
+            rusqlite::params![qty - take, now, stock_id],
+        )
+        .map_err(|e| e.to_string())?;
+        let movement_id = format!("mov-{}", uuid::Uuid::new_v4());
+        tx.execute(
+            "INSERT INTO stock_movements
+               (id, item_id, kind, quantity, unit, reason, note, staff_id,
+                unit_cost_cents, vendor, expense_category, created_at)
+             VALUES (?1, ?2, 'sale', ?3, ?4, ?5, NULL, ?6, ?7, NULL, NULL, ?8)",
+            rusqlite::params![
+                movement_id,
+                stock_id,
+                take,
+                unit,
+                reason,
+                staff_id,
+                cost,
+                now_iso(tx)?,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        let movement = StockMovement {
+            id: movement_id,
+            item_id: stock_id,
+            kind: "sale".into(),
+            quantity: take,
+            unit,
+            reason,
+            note: None,
+            staff_id: Some(staff_id.to_string()),
+            unit_cost_cents: cost,
+            vendor: None,
+            expense_category: None,
+            created_at: now_iso(tx)?,
+        };
+        enqueue_conn(&tx, "posStockMovements", &movement.id, &movement.id, &movement_payload(&movement))?;
+        let updated = inventory_item_conn(&tx, &movement.item_id)?;
+        requeue_conn(&tx, "posInventory", &updated.id, &inventory_payload(&updated))?;
+    }
+    Ok(())
 }
 
 pub fn adjust_stock_conn(
@@ -333,6 +533,100 @@ pub fn list_stock_movements_conn(
     }
     .map_err(|e| e.to_string())?;
     Ok(rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?)
+}
+
+pub fn link_payload(link: &CatalogStockLink) -> serde_json::Value {
+    json!({
+        "catalogItemId": link.catalog_item_id,
+        "stockItemId": link.stock_item_id,
+        "qty": link.qty,
+        "updatedAt": link.updated_at,
+    })
+}
+
+fn link_from_row(row: &rusqlite::Row<'_>) -> Result<CatalogStockLink, rusqlite::Error> {
+    Ok(CatalogStockLink {
+        catalog_item_id: row.get(0)?,
+        stock_item_id: row.get(1)?,
+        qty: row.get(2)?,
+        updated_at: row.get(3)?,
+    })
+}
+
+pub fn list_catalog_stock_links_conn(conn: &Connection) -> Result<Vec<CatalogStockLink>, String> {
+    let mut stmt = conn
+        .prepare("SELECT catalog_item_id, stock_item_id, qty, updated_at FROM catalog_stock_links")
+        .map_err(|e| e.to_string())?;
+    stmt.query_map([], link_from_row)
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn set_catalog_stock_link_conn(
+    conn: &Connection,
+    catalog_item_id: &str,
+    stock_item_id: Option<&str>,
+    qty: f64,
+) -> Result<Option<CatalogStockLink>, String> {
+    if catalog_item_id.trim().is_empty() {
+        return Err("Catalog item id is required".into());
+    }
+    let now = now_ms();
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let out = match stock_item_id.map(str::trim).filter(|v| !v.is_empty()) {
+        None => {
+            tx.execute(
+                "DELETE FROM catalog_stock_links WHERE catalog_item_id = ?1",
+                params![catalog_item_id],
+            )
+            .map_err(|e| e.to_string())?;
+            requeue_conn(&tx, "posCatalogLinks", catalog_item_id, &json!({ "deleted": true }))?;
+            None
+        }
+        Some(stock) => {
+            if !qty.is_finite() || qty <= 0.0 {
+                return Err("Link quantity must be greater than zero".into());
+            }
+            tx.execute(
+                "INSERT INTO catalog_stock_links (catalog_item_id, stock_item_id, qty, updated_at)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(catalog_item_id) DO UPDATE SET
+                   stock_item_id = excluded.stock_item_id,
+                   qty = excluded.qty,
+                   updated_at = excluded.updated_at",
+                params![catalog_item_id, stock, qty, now],
+            )
+            .map_err(|e| e.to_string())?;
+            let link = CatalogStockLink {
+                catalog_item_id: catalog_item_id.to_string(),
+                stock_item_id: stock.to_string(),
+                qty,
+                updated_at: now,
+            };
+            requeue_conn(&tx, "posCatalogLinks", catalog_item_id, &link_payload(&link))?;
+            Some(link)
+        }
+    };
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn list_catalog_stock_links(state: State<'_, DbState>) -> Result<Vec<CatalogStockLink>, String> {
+    let conn = super::lock_conn(&state)?;
+    list_catalog_stock_links_conn(&conn)
+}
+
+#[tauri::command]
+pub fn set_catalog_stock_link(
+    state: State<'_, DbState>,
+    catalog_item_id: String,
+    stock_item_id: Option<String>,
+    qty: Option<f64>,
+) -> Result<Option<CatalogStockLink>, String> {
+    let conn = super::lock_conn(&state)?;
+    set_catalog_stock_link_conn(&conn, &catalog_item_id, stock_item_id.as_deref(), qty.unwrap_or(1.0))
 }
 
 #[tauri::command]
@@ -478,18 +772,24 @@ pub fn create_inventory_count_conn(
     conn: &Connection,
     input: &CreateCountInput,
 ) -> Result<InventoryCount, String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let mut counted: Vec<CountLine> = Vec::new();
     let mut closing: i64 = 0;
     for entry in &input.items {
-        let cost: i64 = conn
+        if !entry.quantity.is_finite() {
+            return Err(format!("Counted quantity for {} is not a number", entry.item_id));
+        }
+        let current: Option<(f64, String, i64)> = tx
             .query_row(
-                "SELECT unit_cost_cents FROM inventory_items WHERE id = ?1",
+                "SELECT quantity, unit, unit_cost_cents FROM inventory_items WHERE id = ?1",
                 params![entry.item_id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
-            .map_err(|e| e.to_string())?
-            .unwrap_or(0);
+            .map_err(|e| e.to_string())?;
+        let Some((on_hand, unit, cost)) = current else {
+            return Err(format!("Unknown stock item: {}", entry.item_id));
+        };
         let line = (entry.quantity * cost as f64).round() as i64;
         closing += line;
         counted.push(CountLine {
@@ -498,10 +798,55 @@ pub fn create_inventory_count_conn(
             unit_cost_cents: cost,
             line_value_cents: line,
         });
+        // The count is the source of truth: post the difference as an
+        // adjustment movement (never a silent overwrite).
+        let diff = entry.quantity - on_hand;
+        if diff.abs() > f64::EPSILON {
+            let now_move = now_ms();
+            let movement_id = format!("mov-{}", uuid::Uuid::new_v4());
+            tx.execute(
+                "UPDATE inventory_items SET quantity = ?1, updated_at = ?2 WHERE id = ?3",
+                params![entry.quantity, now_move, entry.item_id],
+            )
+            .map_err(|e| e.to_string())?;
+            tx.execute(
+                "INSERT INTO stock_movements
+                   (id, item_id, kind, quantity, unit, reason, note, staff_id,
+                    unit_cost_cents, vendor, expense_category, created_at)
+                 VALUES (?1, ?2, 'count-adjustment', ?3, ?4, 'Inventory count', NULL, ?5, ?6, NULL, NULL, ?7)",
+                params![
+                    movement_id,
+                    entry.item_id,
+                    diff.abs(),
+                    unit,
+                    input.staff_id,
+                    cost,
+                    now_iso(&tx)?,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            let movement = StockMovement {
+                id: movement_id,
+                item_id: entry.item_id.clone(),
+                kind: "count-adjustment".into(),
+                quantity: diff.abs(),
+                unit,
+                reason: "Inventory count".into(),
+                note: None,
+                staff_id: input.staff_id.clone(),
+                unit_cost_cents: cost,
+                vendor: None,
+                expense_category: None,
+                created_at: now_iso(&tx)?,
+            };
+            enqueue_conn(&tx, "posStockMovements", &movement.id, &movement.id, &movement_payload(&movement))?;
+            let updated = inventory_item_conn(&tx, &entry.item_id)?;
+            requeue_conn(&tx, "posInventory", &updated.id, &inventory_payload(&updated))?;
+        }
     }
 
-    let valuation = valuation_conn(conn, Some(&input.period_start), Some(&input.period_end))?;
-    let opening: i64 = conn
+    let valuation = valuation_conn(&tx, Some(&input.period_start), Some(&input.period_end))?;
+    let opening: i64 = tx
         .query_row(
             "SELECT closing_value_cents FROM inventory_counts
              WHERE period_end <= ?1 ORDER BY period_end DESC LIMIT 1",
@@ -516,7 +861,7 @@ pub fn create_inventory_count_conn(
     let id = format!("cnt-{}", uuid::Uuid::new_v4());
     let counted_json = serde_json::to_string(&counted).map_err(|e| e.to_string())?;
     let now = now_ms();
-    conn.execute(
+    tx.execute(
         "INSERT INTO inventory_counts
            (id, period_start, period_end, opening_value_cents, purchases_value_cents,
             waste_value_cents, closing_value_cents, cogs_cents, counted_json,
@@ -537,6 +882,7 @@ pub fn create_inventory_count_conn(
         ],
     )
     .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
 
     Ok(InventoryCount {
         id,
@@ -690,16 +1036,66 @@ mod tests {
             id: id.into(),
             sku: Some("SKU-1".into()),
             name: "Coffee beans".into(),
-            name_es: None,
             category_id: None,
             unit: "kg".into(),
             quantity,
             min_threshold: 2.0,
             active: true,
             unit_cost_cents: 0,
+            par_level: 10.0,
+            purchase_unit: Some("box".into()),
+            purchase_to_stock: Some(24.0),
+            usage_unit: Some("g".into()),
+            supplier: Some("Sysco".into()),
             created_at: 0,
             updated_at: 0,
         }
+    }
+
+    #[test]
+    fn v7_fields_round_trip_and_validate() {
+        let conn = test_conn();
+        let saved = upsert_inventory_item_conn(&conn, &item("inv-1", 5.0)).unwrap();
+        assert_eq!(saved.par_level, 10.0);
+        assert_eq!(saved.purchase_unit.as_deref(), Some("box"));
+        assert_eq!(saved.purchase_to_stock, Some(24.0));
+        assert_eq!(saved.usage_unit.as_deref(), Some("g"));
+        assert_eq!(saved.supplier.as_deref(), Some("Sysco"));
+        let listed = list_inventory_conn(&conn, true).unwrap();
+        assert_eq!(listed[0].par_level, 10.0);
+        assert!(inventory_payload(&listed[0])["parLevel"] == 10.0);
+
+        let mut bad = item("inv-2", 1.0);
+        bad.purchase_unit = Some("box".into());
+        bad.purchase_to_stock = Some(0.0);
+        assert!(upsert_inventory_item_conn(&conn, &bad).is_err());
+        let mut bad2 = item("inv-3", 1.0);
+        bad2.purchase_unit = Some("crate".into());
+        bad2.purchase_to_stock = Some(12.0);
+        assert!(upsert_inventory_item_conn(&conn, &bad2).is_err());
+        let mut bad3 = item("inv-4", 1.0);
+        bad3.par_level = -1.0;
+        assert!(upsert_inventory_item_conn(&conn, &bad3).is_err());
+    }
+
+    #[test]
+    fn catalog_stock_link_crud_and_outbox() {
+        let conn = test_conn();
+        upsert_inventory_item_conn(&conn, &item("inv-1", 5.0)).unwrap();
+        let link = set_catalog_stock_link_conn(&conn, "menu-1", Some("inv-1"), 2.0)
+            .unwrap()
+            .expect("link");
+        assert_eq!(link.qty, 2.0);
+        let links = list_catalog_stock_links_conn(&conn).unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].catalog_item_id, "menu-1");
+        // unlink
+        assert!(set_catalog_stock_link_conn(&conn, "menu-1", None, 0.0).unwrap().is_none());
+        assert!(list_catalog_stock_links_conn(&conn).unwrap().is_empty());
+        // bad qty rejected
+        assert!(set_catalog_stock_link_conn(&conn, "menu-2", Some("inv-1"), 0.0).is_err());
+        let entries = pending_conn(&conn, 20).unwrap();
+        assert!(entries.iter().any(|e| e.entity_type == "posCatalogLinks"));
     }
 
     #[test]
@@ -863,6 +1259,57 @@ mod tests {
         assert_eq!(c2.purchases_value_cents, 600);
         assert_eq!(c2.closing_value_cents, 300);
         assert_eq!(c2.cogs_cents, 700);
+    }
+
+    #[test]
+    fn count_posts_adjustments_and_sets_quantities() {
+        let conn = test_conn();
+        let mut it = item("inv-1", 10.0);
+        it.unit_cost_cents = 100;
+        upsert_inventory_item_conn(&conn, &it).unwrap();
+        let mut it2 = item("inv-2", 3.0);
+        it2.unit_cost_cents = 50;
+        upsert_inventory_item_conn(&conn, &it2).unwrap();
+        let count = create_inventory_count_conn(
+            &conn,
+            &CreateCountInput {
+                period_start: "2026-11-01T00:00:00.000Z".into(),
+                period_end: "2026-12-01T00:00:00.000Z".into(),
+                staff_id: Some("s1".into()),
+                items: vec![
+                    CountItemInput { item_id: "inv-1".into(), quantity: 4.0 },
+                    CountItemInput { item_id: "inv-2".into(), quantity: 3.0 },
+                ],
+            },
+        )
+        .unwrap();
+        // inv-1 counted 4 vs 10 -> adjustment movement of 6, qty set to 4.
+        let movements = list_stock_movements_conn(&conn, Some("inv-1"), 10).unwrap();
+        assert_eq!(movements.len(), 1);
+        assert_eq!(movements[0].kind, "count-adjustment");
+        assert_eq!(movements[0].quantity, 6.0);
+        // inv-2 counted == on hand -> no movement, no outbox noise.
+        assert!(list_stock_movements_conn(&conn, Some("inv-2"), 10).unwrap().is_empty());
+        let qty: f64 = conn
+            .query_row("SELECT quantity FROM inventory_items WHERE id = 'inv-1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(qty, 4.0);
+        // Adjustment movement + inventory sync rows ride the same commit.
+        let entries = pending_conn(&conn, 20).unwrap();
+        assert!(entries.iter().any(|e| e.entity_type == "posStockMovements"));
+        assert!(entries.iter().any(|e| e.entity_type == "posInventory"));
+        // Unknown items fail loudly instead of silently valuing at zero.
+        assert!(create_inventory_count_conn(
+            &conn,
+            &CreateCountInput {
+                period_start: "2026-11-01T00:00:00.000Z".into(),
+                period_end: "2026-12-01T00:00:00.000Z".into(),
+                staff_id: None,
+                items: vec![CountItemInput { item_id: "nope".into(), quantity: 1.0 }],
+            },
+        )
+        .is_err());
+        let _ = count;
     }
 
     #[test]

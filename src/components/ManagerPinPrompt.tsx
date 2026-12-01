@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
 import {
   Dialog,
   DialogContent,
@@ -21,11 +22,12 @@ export interface ManagerPinPromptProps {
 
 export function ManagerPinPrompt({
   open,
-  title = "Manager authorization",
-  description = "Enter a manager PIN to continue.",
+  title,
+  description,
   onOpenChange,
   onVerified,
 }: ManagerPinPromptProps) {
+  const t = useI18n((s) => s.t);
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -42,14 +44,14 @@ export function ManagerPinPrompt({
     try {
       const ok = await verifyManagerPin(pin);
       if (!ok) {
-        setError("Wrong manager PIN");
+        setError(t("manager.wrongPin"));
         setPin("");
         return;
       }
       reset();
       onVerified();
     } catch {
-      setError("Could not verify PIN");
+      setError(t("manager.couldNotVerify"));
     } finally {
       setPending(false);
     }
@@ -79,8 +81,8 @@ export function ManagerPinPrompt({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogTitle>{title ?? t("manager.title")}</DialogTitle>
+          <DialogDescription>{description ?? t("manager.description")}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
           <div className="flex justify-center gap-2 text-2xl tracking-widest text-gray-500">
@@ -104,7 +106,7 @@ export function ManagerPinPrompt({
             disabled={pending || pin.length < MIN_PIN_LENGTH}
             onClick={() => void submit()}
           >
-            {pending ? "Verifying." : "Authorize"}
+            {pending ? t("common.verifying") : t("common.authorize")}
           </Button>
         </div>
       </DialogContent>

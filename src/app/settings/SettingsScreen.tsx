@@ -21,7 +21,7 @@ import {
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, type DictKey } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ConnectorSection } from "@/components/connector/ConnectorSection";
@@ -48,20 +48,22 @@ import { useSync } from "@/store/sync";
 import { nudgeSync } from "@/lib/sync/worker";
 import { useSettings } from "@/store/settings";
 import { MAX_TABLE_COUNT, MIN_TABLE_COUNT, useSession } from "@/store/session";
-import type { Category, PaymentType, PrintJob, PrintJobStatus } from "@/lib/types";
+import type { Category, Locale, PaymentType, PrintJob, PrintJobStatus } from "@/lib/types";
 
-const SETTINGS_TABS = [
-  { id: "general", label: "General", icon: Settings },
-  { id: "tables", label: "Tables", icon: TableIcon },
-  { id: "menu", label: "Menu", icon: ClipboardList },
-  { id: "payments", label: "Payments", icon: CreditCard },
-  { id: "data", label: "Data", icon: Database },
-  { id: "printing", label: "Printing", icon: Printer },
-  { id: "templates", label: "Templates", icon: LayoutTemplate },
-  { id: "connector", label: "Connector", icon: PlugZap },
-] as const;
+const SETTINGS_TABS: { id: SettingsTabId; label: DictKey; icon: typeof Settings }[] = [
+  { id: "general", label: "settings.tabGeneral", icon: Settings },
+  { id: "tables", label: "settings.tabTables", icon: TableIcon },
+  { id: "menu", label: "settings.tabMenu", icon: ClipboardList },
+  { id: "payments", label: "settings.tabPayments", icon: CreditCard },
+  { id: "data", label: "settings.tabData", icon: Database },
+  { id: "printing", label: "settings.tabPrinting", icon: Printer },
+  { id: "templates", label: "settings.tabTemplates", icon: LayoutTemplate },
+  { id: "connector", label: "settings.tabConnector", icon: PlugZap },
+];
 
-type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
+type SettingsTabId = "general" | "tables" | "menu" | "payments" | "data" | "printing" | "templates" | "connector";
+
+type SettingsTab = SettingsTabId;
 
 const FIELD_CLASS =
   "w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm";
@@ -70,10 +72,10 @@ const LABEL_CLASS =
 const SECTION_CARD =
   "bg-white border border-gray-100 rounded-2xl p-5 shadow-sm";
 
-const PAYMENT_LABELS: Record<PaymentType, string> = {
-  cash: "Cash payments",
-  card: "Card payments (record only)",
-  ath_movil: "ATH Movil payments (record only)",
+const PAYMENT_LABELS: Record<PaymentType, DictKey> = {
+  cash: "settings.payCash",
+  card: "settings.payCard",
+  ath_movil: "settings.payAth",
 };
 
 function initialsOf(name: string): string {
@@ -93,6 +95,9 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
   const settings = useSettings((s) => s.settings);
   const profile = useSettings((s) => s.profile);
   const session = useSession((s) => s.session);
+  const locale = useI18n((s) => s.locale);
+  const setLocale = useI18n((s) => s.setLocale);
+  const t = useI18n((s) => s.t);
   const [saving, setSaving] = useState(false);
   const [clients, setClients] = useState<ClientOption[]>([]);
 
@@ -136,7 +141,7 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
   async function save() {
     for (const tax of draft.taxes) {
       if (!Number.isFinite(tax.percentage) || tax.percentage < 0 || tax.percentage > 30) {
-        toast.error("Tax percentages must be between 0 and 30");
+        toast.error(t("settings.taxRange"));
         return;
       }
     }
@@ -152,7 +157,7 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
         },
         session?.staffId ?? null,
       );
-      toast.success("General settings saved");
+      toast.success(t("settings.generalSaved"));
     } catch (err) {
       toast.error(String(err));
     } finally {
@@ -173,49 +178,49 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
       {/* Read-only business identity mirrored from Easy2Bill */}
       <div className={`${SECTION_CARD} space-y-4`}>
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-gray-900">Business Profile</h2>
-          <span className="text-xs text-gray-400">Synced from Easy2Bill (read-only)</span>
+          <h2 className="text-lg font-bold text-gray-900">{t("settings.businessProfile")}</h2>
+          <span className="text-xs text-gray-400">{t("settings.syncedReadOnly")}</span>
         </div>
         <div className="grid md:grid-cols-2 gap-4 text-sm">
           <div>
-            <span className={LABEL_CLASS}>Name</span>
+            <span className={LABEL_CLASS}>{t("settings.name")}</span>
             <p className="font-bold text-gray-800">{profile.name || "—"}</p>
           </div>
           <div>
-            <span className={LABEL_CLASS}>Currency</span>
-            <p className="font-bold text-gray-800">{LOCKED_CURRENCY} - US Dollar</p>
+            <span className={LABEL_CLASS}>{t("settings.currency")}</span>
+            <p className="font-bold text-gray-800">{LOCKED_CURRENCY} - {t("settings.usDollar")}</p>
           </div>
           <div>
-            <span className={LABEL_CLASS}>Email</span>
+            <span className={LABEL_CLASS}>{t("settings.email")}</span>
             <p className="text-gray-700">{profile.email || "—"}</p>
           </div>
           <div>
-            <span className={LABEL_CLASS}>Phone</span>
+            <span className={LABEL_CLASS}>{t("settings.phone")}</span>
             <p className="text-gray-700">{profile.phone || "—"}</p>
           </div>
           <div className="md:col-span-2">
-            <span className={LABEL_CLASS}>Address</span>
+            <span className={LABEL_CLASS}>{t("settings.address")}</span>
             <p className="text-gray-700">{businessAddress || "—"}</p>
           </div>
           {profile.website ? (
             <div className="md:col-span-2">
-              <span className={LABEL_CLASS}>Website</span>
+              <span className={LABEL_CLASS}>{t("settings.website")}</span>
               <p className="text-gray-700">{profile.website}</p>
             </div>
           ) : null}
         </div>
         <p className="text-xs text-gray-400">
-          Edit business identity and taxes in Easy2Bill; the POS reads them here.
+          {t("settings.editInEasy2Bill")}
         </p>
       </div>
 
       {/* POS-owned operational settings */}
       <div className={`${SECTION_CARD} space-y-4`}>
-        <h2 className="text-lg font-bold text-gray-900">Register Defaults</h2>
+        <h2 className="text-lg font-bold text-gray-900">{t("settings.registerDefaults")}</h2>
 
         <div className="grid md:grid-cols-2 gap-4">
           <div>
-            <label className={LABEL_CLASS}>Date Format</label>
+            <label className={LABEL_CLASS}>{t("settings.dateFormat")}</label>
             <select
               value={draft.dateFormat}
               onChange={(event) =>
@@ -231,14 +236,14 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
             </select>
           </div>
           <div>
-            <label className={LABEL_CLASS}>Daily Invoice Client</label>
+            <label className={LABEL_CLASS}>{t("settings.dailyInvoiceClient")}</label>
             {session && !session.devMode && clients.length > 0 ? (
               <select
                 value={draft.invoiceClient.clientId}
                 onChange={(event) => pickClient(event.target.value)}
                 className={FIELD_CLASS}
               >
-                <option value="">— none —</option>
+                <option value="">{t("settings.none")}</option>
                 {clients.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -254,8 +259,8 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
                 className={`${FIELD_CLASS} cursor-not-allowed`}
                 placeholder={
                   session?.devMode
-                    ? "Available when connected to Easy2Bill"
-                    : "No clients found"
+                    ? t("settings.availableWhenConnected")
+                    : t("settings.noClientsFound")
                 }
               />
             )}
@@ -264,7 +269,7 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
 
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label className={`${LABEL_CLASS} mb-0`}>Tax Components</label>
+            <label className={`${LABEL_CLASS} mb-0`}>{t("settings.taxComponents")}</label>
             <Button
               type="button"
               variant="ghost"
@@ -273,13 +278,13 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
                 setDraft({ ...draft, taxes: [...draft.taxes, { name: "", percentage: 0 }] })
               }
             >
-              <Plus className="w-3.5 h-3.5 mr-1" /> Add tax
+              <Plus className="w-3.5 h-3.5 mr-1" /> {t("settings.addTax")}
             </Button>
           </div>
           <div className="space-y-2">
             {draft.taxes.length === 0 ? (
               <p className="text-xs text-gray-400">
-                No taxes configured. Sales will not include tax.
+                {t("settings.noTaxes")}
               </p>
             ) : null}
             {draft.taxes.map((tax, index) => (
@@ -289,7 +294,7 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
               >
                 <input
                   type="text"
-                  placeholder="Tax name, e.g. IVU Estatal"
+                  placeholder={t("settings.taxNamePlaceholder")}
                   value={tax.name}
                   onChange={(event) => setTax(index, { name: event.target.value })}
                   className={`${FIELD_CLASS} w-full min-w-0`}
@@ -326,10 +331,10 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
         </div>
 
         <div>
-          <label className={LABEL_CLASS}>Receipt Footer</label>
+          <label className={LABEL_CLASS}>{t("settings.receiptFooter")}</label>
           <textarea
             rows={2}
-            placeholder="Thank you for visiting!"
+            placeholder={t("settings.receiptFooterPlaceholder")}
             value={draft.receiptFooter}
             onChange={(event) =>
               setDraft({ ...draft, receiptFooter: event.target.value })
@@ -345,11 +350,36 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
             onClick={() => void save()}
             className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
           >
-            {saving ? "Saving." : "Save General Settings"}
+            {saving ? t("settings.saving") : t("settings.saveGeneral")}
           </Button>
           {dirty ? (
-            <span className="text-xs font-medium text-amber-600">Unsaved changes</span>
+            <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span>
           ) : null}
+        </div>
+      </div>
+
+      {/* Terminal-local UI preference */}
+      <div className={`${SECTION_CARD} space-y-4`}>
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold text-gray-900">{t("settings.language")}</h2>
+          <span className="text-xs text-gray-400">{t("settings.languageApplies")}</span>
+        </div>
+        <div className="flex gap-2">
+          {(["en", "es"] as Locale[]).map((code) => (
+            <Button
+              key={code}
+              type="button"
+              variant="outline"
+              className={
+                locale === code
+                  ? "h-auto border-orange-500 bg-orange-500 px-4 py-2 font-bold text-white hover:bg-orange-600"
+                  : "h-auto border-gray-200 px-4 py-2 font-medium text-gray-600 hover:bg-gray-50"
+              }
+              onClick={() => setLocale(code)}
+            >
+              {code === "en" ? "English" : "Español"}
+            </Button>
+          ))}
         </div>
       </div>
     </section>
@@ -359,6 +389,7 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
 function TablesSection({ onDirtyChange }: SectionProps) {
   const settings = useSettings((s) => s.settings);
   const session = useSession((s) => s.session);
+  const t = useI18n((s) => s.t);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -376,7 +407,7 @@ function TablesSection({ onDirtyChange }: SectionProps) {
     setError(null);
     const parsed = Math.trunc(Number(draft.tableCount));
     if (!Number.isFinite(parsed) || parsed < MIN_TABLE_COUNT || parsed > MAX_TABLE_COUNT) {
-      setError(`Table count must be between ${MIN_TABLE_COUNT} and ${MAX_TABLE_COUNT}`);
+      setError(t("settings.tableCountRange", { min: MIN_TABLE_COUNT, max: MAX_TABLE_COUNT }));
       return;
     }
     setSaving(true);
@@ -396,7 +427,11 @@ function TablesSection({ onDirtyChange }: SectionProps) {
         );
         if (blockingTabs.length > 0 || blockingReservations.length > 0) {
           setError(
-            `Cannot reduce to ${parsed}: ${blockingTabs.length} open tab(s) and ${blockingReservations.length} reservation(s) use higher tables. Pay or cancel them first.`,
+            t("settings.tableReduceBlocked", {
+              count: parsed,
+              tabs: blockingTabs.length,
+              reservations: blockingReservations.length,
+            }),
           );
           return;
         }
@@ -406,7 +441,7 @@ function TablesSection({ onDirtyChange }: SectionProps) {
         { ...settings, tableCount: parsed },
         session?.staffId ?? null,
       );
-      toast.success("Table settings applied");
+      toast.success(t("settings.tablesApplied"));
     } catch (err) {
       setError(String(err));
     } finally {
@@ -419,11 +454,11 @@ function TablesSection({ onDirtyChange }: SectionProps) {
   return (
     <section className="space-y-6">
       <div className={SECTION_CARD}>
-        <h2 className="text-lg font-bold text-gray-900 mb-4">Tables & Layout</h2>
+        <h2 className="text-lg font-bold text-gray-900 mb-4">{t("settings.tablesTitle")}</h2>
 
         <div className="grid md:grid-cols-2 gap-4 mb-4">
           <div>
-            <label className={LABEL_CLASS}>Total Tables</label>
+            <label className={LABEL_CLASS}>{t("settings.totalTables")}</label>
             <input
               type="number"
               min={MIN_TABLE_COUNT}
@@ -446,15 +481,15 @@ function TablesSection({ onDirtyChange }: SectionProps) {
             onClick={() => void save()}
             className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
           >
-            {saving ? "Applying." : "Apply Table Settings"}
+            {saving ? t("settings.applying") : t("settings.applyTables")}
           </Button>
           {dirty ? (
-            <span className="text-xs font-medium text-amber-600">Unsaved changes</span>
+            <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span>
           ) : null}
         </div>
 
         <h3 className="text-xs uppercase tracking-wider text-gray-400 font-bold mb-2">
-          Table Preview
+          {t("settings.tablePreview")}
         </h3>
         <div className="flex flex-wrap gap-2">
           {previewCount > 0 ? (
@@ -463,11 +498,11 @@ function TablesSection({ onDirtyChange }: SectionProps) {
                 key={index}
                 className="px-3 py-1 rounded-full bg-white border border-gray-200 text-xs font-medium text-gray-700"
               >
-                Table #{String(index + 1).padStart(2, "0")}
+                {t("settings.tableNumber", { number: String(index + 1).padStart(2, "0") })}
               </span>
             ))
           ) : (
-            <span className="text-xs text-gray-400">No tables configured.</span>
+            <span className="text-xs text-gray-400">{t("settings.noTables")}</span>
           )}
         </div>
       </div>
@@ -478,6 +513,7 @@ function TablesSection({ onDirtyChange }: SectionProps) {
 function PaymentsSection({ onDirtyChange }: SectionProps) {
   const settings = useSettings((s) => s.settings);
   const session = useSession((s) => s.session);
+  const t = useI18n((s) => s.t);
   const [saving, setSaving] = useState(false);
 
   const saved = useMemo(
@@ -508,7 +544,7 @@ function PaymentsSection({ onDirtyChange }: SectionProps) {
         { ...settings, paymentMethods: draft.paymentMethods },
         session?.staffId ?? null,
       );
-      toast.success("Payment settings saved");
+      toast.success(t("settings.paySaved"));
     } catch (err) {
       toast.error(String(err));
     } finally {
@@ -519,7 +555,7 @@ function PaymentsSection({ onDirtyChange }: SectionProps) {
   return (
     <section className="space-y-6">
       <div className={SECTION_CARD}>
-        <h2 className="text-lg font-bold text-gray-900 mb-4">Payment Methods</h2>
+        <h2 className="text-lg font-bold text-gray-900 mb-4">{t("settings.paymentsTitle")}</h2>
 
         <div className="grid md:grid-cols-2 gap-3 mb-4">
           {(Object.keys(PAYMENT_LABELS) as PaymentType[]).map((method) => {
@@ -533,7 +569,7 @@ function PaymentsSection({ onDirtyChange }: SectionProps) {
                 }`}
               >
                 <span className="text-sm font-medium text-gray-700">
-                  {PAYMENT_LABELS[method]}
+                  {t(PAYMENT_LABELS[method])}
                 </span>
                 <input
                   type="checkbox"
@@ -549,7 +585,7 @@ function PaymentsSection({ onDirtyChange }: SectionProps) {
 
         {enabledCount <= 1 ? (
           <p className="text-xs text-amber-600 mb-3">
-            At least one payment method must stay enabled.
+            {t("settings.payAtLeastOne")}
           </p>
         ) : null}
 
@@ -560,10 +596,10 @@ function PaymentsSection({ onDirtyChange }: SectionProps) {
             onClick={() => void save()}
             className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
           >
-            {saving ? "Saving." : "Save Payment Settings"}
+            {saving ? t("settings.saving") : t("settings.savePayments")}
           </Button>
           {dirty ? (
-            <span className="text-xs font-medium text-amber-600">Unsaved changes</span>
+            <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span>
           ) : null}
         </div>
       </div>
@@ -574,14 +610,13 @@ function PaymentsSection({ onDirtyChange }: SectionProps) {
 interface RenameTarget {
   category: Category;
   name: string;
-  nameEs: string;
 }
 
 function CategoriesSection() {
+  const t = useI18n((s) => s.t);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [newName, setNewName] = useState("");
-  const [newNameEs, setNewNameEs] = useState("");
   const [adding, setAdding] = useState(false);
   const [rename, setRename] = useState<RenameTarget | null>(null);
   const [remove, setRemove] = useState<Category | null>(null);
@@ -611,15 +646,13 @@ function CategoriesSection() {
       await pos.upsertCategory({
         id: "",
         name,
-        nameEs: newNameEs.trim() || undefined,
         sort: categories.length,
         createdAt: 0,
         updatedAt: 0,
       });
       setNewName("");
-      setNewNameEs("");
       await load();
-      toast.success("Category added");
+      toast.success(t("settings.categoryAdded"));
     } catch (err) {
       toast.error(String(err));
     } finally {
@@ -631,18 +664,17 @@ function CategoriesSection() {
     if (!rename) return;
     const name = rename.name.trim();
     if (!name) {
-      toast.error("Category name is required");
+      toast.error(t("settings.categoryNameRequired"));
       return;
     }
     try {
       await pos.upsertCategory({
         ...rename.category,
         name,
-        nameEs: rename.nameEs.trim() || undefined,
       });
       setRename(null);
       await load();
-      toast.success("Category renamed");
+      toast.success(t("settings.categoryRenamed"));
     } catch (err) {
       toast.error(String(err));
     }
@@ -669,7 +701,7 @@ function CategoriesSection() {
       await pos.deleteCategory(remove.id);
       setRemove(null);
       await load();
-      toast.success("Category removed");
+      toast.success(t("settings.categoryRemoved"));
     } catch (err) {
       toast.error(String(err));
     } finally {
@@ -680,21 +712,14 @@ function CategoriesSection() {
   return (
     <section className="space-y-6">
       <div className={SECTION_CARD}>
-        <h2 className="text-lg font-bold text-gray-900 mb-4">Menu Categories</h2>
+        <h2 className="text-lg font-bold text-gray-900 mb-4">{t("settings.menuCategories")}</h2>
 
         <form onSubmit={(event) => void addCategory(event)} className="flex gap-3 mb-4 flex-wrap">
           <input
             type="text"
-            placeholder="Add category, e.g. Drinks"
+            placeholder={t("settings.addCategoryPh")}
             value={newName}
             onChange={(event) => setNewName(event.target.value)}
-            className="flex-1 min-w-[160px] px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm"
-          />
-          <input
-            type="text"
-            placeholder="Spanish name (optional)"
-            value={newNameEs}
-            onChange={(event) => setNewNameEs(event.target.value)}
             className="flex-1 min-w-[160px] px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm"
           />
           <Button
@@ -702,7 +727,7 @@ function CategoriesSection() {
             disabled={adding || !newName.trim()}
             className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition flex items-center gap-2 disabled:opacity-50"
           >
-            <Plus className="w-4 h-4" /> Add Category
+            <Plus className="w-4 h-4" /> {t("settings.addCategory")}
           </Button>
         </form>
 
@@ -714,9 +739,6 @@ function CategoriesSection() {
             >
               <div className="min-w-0">
                 <span className="font-medium text-gray-800">{category.name}</span>
-                {category.nameEs ? (
-                  <span className="text-xs text-gray-400 ml-2">{category.nameEs}</span>
-                ) : null}
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <Button
@@ -724,7 +746,7 @@ function CategoriesSection() {
                   className="h-auto p-1.5 rounded text-gray-500 hover:bg-gray-100 disabled:opacity-30"
                   disabled={index === 0}
                   onClick={() => void move(index, -1)}
-                  title="Move up"
+                  title={t("settings.moveUp")}
                 >
                   <ArrowUp className="w-4 h-4" />
                 </Button>
@@ -733,7 +755,7 @@ function CategoriesSection() {
                   className="h-auto p-1.5 rounded text-gray-500 hover:bg-gray-100 disabled:opacity-30"
                   disabled={index === categories.length - 1}
                   onClick={() => void move(index, 1)}
-                  title="Move down"
+                  title={t("settings.moveDown")}
                 >
                   <ArrowDown className="w-4 h-4" />
                 </Button>
@@ -744,10 +766,9 @@ function CategoriesSection() {
                     setRename({
                       category,
                       name: category.name,
-                      nameEs: category.nameEs ?? "",
                     })
                   }
-                  title="Rename"
+                  title={t("settings.rename")}
                 >
                   <Pencil className="w-4 h-4" />
                 </Button>
@@ -755,7 +776,7 @@ function CategoriesSection() {
                   variant="ghost"
                   className="h-auto p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600"
                   onClick={() => setRemove(category)}
-                  title="Remove"
+                  title={t("settings.remove")}
                 >
                   <Trash2 className="w-4 h-4" />
                 </Button>
@@ -764,14 +785,13 @@ function CategoriesSection() {
           ))}
           {categories.length === 0 ? (
             <li className="py-6 text-center text-sm text-gray-400">
-              {loading ? "Loading categories." : "No categories yet. Add one above."}
+              {loading ? t("settings.loadingCategories") : t("settings.noCategories")}
             </li>
           ) : null}
         </ul>
 
         <p className="text-xs text-gray-400 mt-4">
-          Individual products are managed from the Inventory screen. Categories
-          control the menu filters used in the Register.
+          {t("settings.categoriesHelp")}
         </p>
       </div>
 
@@ -783,12 +803,12 @@ function CategoriesSection() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Rename Category</DialogTitle>
+            <DialogTitle>{t("settings.renameCategory")}</DialogTitle>
           </DialogHeader>
           {rename ? (
             <div className="space-y-3">
               <div>
-                <label className={LABEL_CLASS}>Name</label>
+                <label className={LABEL_CLASS}>{t("settings.name")}</label>
                 <input
                   autoFocus
                   type="text"
@@ -797,21 +817,12 @@ function CategoriesSection() {
                   className={FIELD_CLASS}
                 />
               </div>
-              <div>
-                <label className={LABEL_CLASS}>Spanish name (optional)</label>
-                <input
-                  type="text"
-                  value={rename.nameEs}
-                  onChange={(event) => setRename({ ...rename, nameEs: event.target.value })}
-                  className={FIELD_CLASS}
-                />
-              </div>
               <DialogFooter>
                 <Button variant="outline" onClick={() => setRename(null)}>
-                  Cancel
+                  {t("settings.cancel")}
                 </Button>
                 <Button onClick={() => void saveRename()}>
-                  <Check className="w-4 h-4 mr-1" /> Save
+                  <Check className="w-4 h-4 mr-1" /> {t("settings.save")}
                 </Button>
               </DialogFooter>
             </div>
@@ -821,13 +832,13 @@ function CategoriesSection() {
 
       <ConfirmDialog
         open={remove !== null}
-        title="Remove category"
+        title={t("settings.removeCategoryTitle")}
         description={
           remove
-            ? `"${remove.name}" will be removed. This is blocked while menu items or stock items still use it.`
+            ? t("settings.removeCategoryDesc", { name: remove.name })
             : undefined
         }
-        confirmLabel="Remove"
+        confirmLabel={t("settings.remove")}
         destructive
         pending={removing}
         onOpenChange={(open) => {
@@ -847,16 +858,18 @@ const PRINT_JOB_STATUS_CHIP: Record<PrintJobStatus, string> = {
   canceled: "bg-gray-50 border-gray-200 text-gray-500",
 };
 
-const PRINT_JOB_KIND_LABEL: Record<string, string> = {
-  kitchen: "Kitchen",
-  zreport: "Z-Report",
-  test: "Test",
+const PRINT_JOB_KIND_LABEL: Record<string, DictKey> = {
+  kitchen: "settings.jobKitchen",
+  zreport: "settings.jobZreport",
+  receipt: "settings.jobReceipt",
+  test: "settings.jobTest",
 };
 
 function PrintingSection({ onDirtyChange }: SectionProps) {
   const locale = useI18n((s) => s.locale);
+  const t = useI18n((s) => s.t);
   const settings = useSettings((s) => s.settings);
-  const [saved, setSaved] = useState({ host: "", port: "9100", width: "42" });
+  const [saved, setSaved] = useState({ host: "", port: "9100", width: "42", logoBitmap: false, latin1: false, inverse: true });
   const [form, setForm] = useState(saved);
   const [jobs, setJobs] = useState<PrintJob[]>([]);
   const [saving, setSaving] = useState(false);
@@ -869,6 +882,9 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
       host: config?.host ?? "",
       port: String(config?.port ?? 9100),
       width: String(config?.width ?? 42),
+      logoBitmap: config?.logoBitmap ?? false,
+      latin1: config?.latin1 ?? false,
+      inverse: config?.inverse ?? true,
     };
     setSaved(next);
     setForm(next);
@@ -882,7 +898,10 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
   const dirty =
     form.host.trim() !== saved.host.trim() ||
     form.port !== saved.port ||
-    form.width !== saved.width;
+    form.width !== saved.width ||
+    form.logoBitmap !== saved.logoBitmap ||
+    form.latin1 !== saved.latin1 ||
+    form.inverse !== saved.inverse;
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
@@ -892,14 +911,14 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
     const port = Math.trunc(Number(form.port));
     const width = Number(form.width);
     if (host && (!Number.isInteger(port) || port < 1 || port > 65535)) {
-      toast.error("Port must be between 1 and 65535");
+      toast.error(t("settings.portRange"));
       return;
     }
     setSaving(true);
     try {
-      await pos.savePrinterConfig({ host, port, width });
+      await pos.savePrinterConfig({ host, port, width, logoBitmap: form.logoBitmap, latin1: form.latin1, inverse: form.inverse });
       nudgePrintWorker();
-      toast.success(host ? "Printer saved" : "Printer cleared");
+      toast.success(host ? t("settings.printerSaved") : t("settings.printerCleared"));
       await refresh();
     } catch (err) {
       toast.error(String(err));
@@ -923,15 +942,15 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
           (entry) => entry.id === job.id,
         );
         if (current?.status === "sent") {
-          toast.success("Test ticket printed");
+          toast.success(t("settings.testPrinted"));
           break;
         }
         if (current && (current.status === "pending" || current.status === "failed")) {
-          toast.error(current.lastError ?? "Printer did not accept the job");
+          toast.error(current.lastError ?? t("settings.printerRejected"));
           break;
         }
         if (Date.now() > deadline) {
-          toast.info("Test queued; no printer response yet");
+          toast.info(t("settings.testQueued"));
           break;
         }
         await new Promise((resolve) => setTimeout(resolve, 700));
@@ -961,15 +980,13 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
   return (
     <section className="space-y-6">
       <div className={SECTION_CARD}>
-        <h2 className="text-lg font-bold text-gray-900 mb-4">Kitchen Printer</h2>
+        <h2 className="text-lg font-bold text-gray-900 mb-4">{t("settings.printerTitle")}</h2>
         <p className="text-xs text-gray-400 mb-4">
-          Network ESC/POS printer on TCP port 9100. Use the printer's static IP
-          (recommended) instead of a hostname. Clear the host to disable
-          printing.
+          {t("settings.printerDesc")}
         </p>
         <div className="grid grid-cols-3 gap-3 mb-4">
           <div>
-            <label className={LABEL_CLASS}>Host (IP)</label>
+            <label className={LABEL_CLASS}>{t("settings.hostIp")}</label>
             <input
               type="text"
               value={form.host}
@@ -979,7 +996,7 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
             />
           </div>
           <div>
-            <label className={LABEL_CLASS}>Port</label>
+            <label className={LABEL_CLASS}>{t("settings.port")}</label>
             <input
               type="number"
               value={form.port}
@@ -988,16 +1005,43 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
             />
           </div>
           <div>
-            <label className={LABEL_CLASS}>Paper width</label>
+            <label className={LABEL_CLASS}>{t("settings.paperWidth")}</label>
             <select
               value={form.width}
               onChange={(event) => setForm({ ...form, width: event.target.value })}
               className={FIELD_CLASS}
             >
-              <option value="42">80mm (42 chars)</option>
-              <option value="32">58mm (32 chars)</option>
+              <option value="42">{t("settings.width80")}</option>
+              <option value="32">{t("settings.width58")}</option>
             </select>
           </div>
+        </div>
+        <div className="grid grid-cols-1 gap-1.5 mb-4">
+          <span className={LABEL_CLASS}>{t("settings.printerCaps")}</span>
+          {(
+            [
+              { key: "logoBitmap", label: "settings.capLogo", hint: "settings.capLogoHint" },
+              { key: "latin1", label: "settings.capLatin1", hint: "settings.capLatin1Hint" },
+              { key: "inverse", label: "settings.capInverse", hint: "settings.capInverseHint" },
+            ] as const
+          ).map(({ key, label, hint }) => (
+            <label
+              key={key}
+              className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer"
+              title={t(hint)}
+            >
+              <input
+                type="checkbox"
+                checked={form[key]}
+                onChange={() => setForm({ ...form, [key]: !form[key] })}
+                className="h-4 w-4 mt-0.5 rounded accent-orange-500"
+              />
+              <span>
+                {t(label)}
+                <span className="block text-xs text-gray-400">{t(hint)}</span>
+              </span>
+            </label>
+          ))}
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           <Button
@@ -1005,7 +1049,7 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
             disabled={!dirty || saving}
             className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
           >
-            {saving ? "Saving." : "Save Printer"}
+            {saving ? t("settings.saving") : t("settings.savePrinter")}
           </Button>
           <Button
             variant="outline"
@@ -1014,29 +1058,29 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
             className="h-auto px-4 py-2 rounded-lg font-bold flex items-center gap-2"
           >
             <Printer className="w-4 h-4" />
-            {testing ? "Sending." : "Test Print"}
+            {testing ? t("settings.sending") : t("settings.testPrint")}
           </Button>
           {dirty ? (
-            <span className="text-xs font-medium text-amber-600">Unsaved changes</span>
+            <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span>
           ) : null}
         </div>
       </div>
 
       <div className={SECTION_CARD}>
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold text-gray-900">Print Queue</h2>
+          <h2 className="text-lg font-bold text-gray-900">{t("settings.printQueue")}</h2>
           <Button
             variant="ghost"
             onClick={() => void refresh()}
             className="h-auto p-2 rounded-lg text-gray-500 hover:bg-gray-100"
-            title="Refresh queue"
+            title={t("settings.refreshQueue")}
           >
             <RefreshCw className="w-4 h-4" />
           </Button>
         </div>
         {jobs.length === 0 ? (
           <p className="text-sm text-gray-400 py-4 text-center">
-            No print jobs yet. Kitchen tickets appear here after the first send.
+            {t("settings.noJobs")}
           </p>
         ) : (
           <ul className="divide-y divide-gray-100">
@@ -1045,7 +1089,7 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      {PRINT_JOB_KIND_LABEL[job.kind] ?? job.kind}
+                      {job.kind in PRINT_JOB_KIND_LABEL ? t(PRINT_JOB_KIND_LABEL[job.kind]) : job.kind}
                     </span>
                     <span
                       className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${PRINT_JOB_STATUS_CHIP[job.status]}`}
@@ -1054,7 +1098,7 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
                     </span>
                     {job.attempts > 0 && job.status !== "sent" ? (
                       <span className="text-[10px] text-gray-400">
-                        {job.attempts} attempt(s)
+                        {t("settings.attempts", { count: job.attempts })}
                       </span>
                     ) : null}
                   </div>
@@ -1080,7 +1124,7 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
                       onClick={() => void act(job.id, "reprint")}
                       className="h-auto px-2 py-1 text-xs font-bold text-orange-600 hover:bg-orange-50"
                     >
-                      Reprint
+                      {t("settings.reprint")}
                     </Button>
                   ) : null}
                   {(job.status === "pending" || job.status === "failed") ? (
@@ -1090,7 +1134,7 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
                       onClick={() => void act(job.id, "cancel")}
                       className="h-auto px-2 py-1 text-xs font-bold text-gray-500 hover:bg-gray-100"
                     >
-                      Cancel
+                      {t("settings.cancel")}
                     </Button>
                   ) : null}
                 </div>
@@ -1104,6 +1148,7 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
 }
 
 function DataSection() {
+  const t = useI18n((s) => s.t);
   const status = useSync((s) => s.status);
   const pendingCount = useSync((s) => s.pendingCount);
   const lastSyncAt = useSync((s) => s.lastSyncAt);
@@ -1133,15 +1178,16 @@ function DataSection() {
     setBusy("export");
     try {
       const { save } = await import("@tauri-apps/plugin-dialog");
-      const { writeTextFile } = await import("@tauri-apps/plugin-fs");
       const stamp = new Date().toISOString().slice(0, 10);
       const path = await save({
         defaultPath: `rdzpos-snapshot-${stamp}.json`,
         filters: [{ name: "JSON", extensions: ["json"] }],
       });
       if (!path) return;
-      await writeTextFile(path, await pos.exportSnapshot());
-      toast.success("Snapshot exported");
+      const finalPath = path.toLowerCase().endsWith(".json") ? path : `${path}.json`;
+      // Backend write: the webview fs scope denies user-chosen folders.
+      await pos.saveTextFile(finalPath, await pos.exportSnapshot());
+      toast.success(t("settings.snapshotExported"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1153,13 +1199,13 @@ function DataSection() {
     setBusy("import");
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
-      const { readTextFile } = await import("@tauri-apps/plugin-fs");
       const selected = await open({
         multiple: false,
         filters: [{ name: "JSON", extensions: ["json"] }],
       });
       if (typeof selected !== "string") return;
-      const text = await readTextFile(selected);
+      // Backend read: the webview fs scope denies user-chosen folders.
+      const text = await pos.readTextFile(selected);
       const parsed = JSON.parse(text) as {
         version?: number;
         data?: Record<string, unknown>;
@@ -1193,7 +1239,7 @@ function DataSection() {
       await loadSettings();
       setPendingImport(null);
       refreshSummary();
-      toast.success("Snapshot imported; local data replaced");
+      toast.success(t("settings.snapshotImported"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1209,8 +1255,8 @@ function DataSection() {
       refreshSummary();
       toast.success(
         moved > 0
-          ? `Requeued ${moved} failed item(s) for sync`
-          : "No failed items to retry",
+          ? t("settings.requeued", { count: moved })
+          : t("settings.noFailed"),
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
@@ -1222,15 +1268,14 @@ function DataSection() {
   return (
     <section className="space-y-6">
       <div className={SECTION_CARD}>
-        <h2 className="text-lg font-bold text-gray-900 mb-4">Data, Sync & Backup</h2>
+        <h2 className="text-lg font-bold text-gray-900 mb-4">{t("settings.dataTitle")}</h2>
 
         <div className="flex items-center gap-3 bg-gray-50 border border-gray-100 rounded-xl p-4 mb-4">
           <Cloud className="w-5 h-5 text-orange-500" />
           <div>
-            <p className="text-sm font-bold text-gray-800">Local-first storage</p>
+            <p className="text-sm font-bold text-gray-800">{t("settings.localFirst")}</p>
             <p className="text-xs text-gray-400">
-              Settings, staff, catalog, sales, and tabs are stored in SQLite on
-              this terminal and sync to the company workspace through the outbox.
+              {t("settings.localFirstDesc")}
             </p>
           </div>
         </div>
@@ -1239,25 +1284,25 @@ function DataSection() {
           <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
             <div className="text-xl font-bold text-gray-800">{summary.pending}</div>
             <div className="text-[10px] uppercase tracking-wider text-gray-400 font-bold">
-              Pending
+              {t("settings.pending")}
             </div>
           </div>
           <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
             <div className="text-xl font-bold text-red-600">{summary.failed}</div>
             <div className="text-[10px] uppercase tracking-wider text-gray-400 font-bold">
-              Failed
+              {t("settings.failed")}
             </div>
           </div>
           <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
             <div className="text-xl font-bold text-green-600">{summary.synced}</div>
             <div className="text-[10px] uppercase tracking-wider text-gray-400 font-bold">
-              Synced
+              {t("settings.synced")}
             </div>
           </div>
         </div>
 
         <p className="text-xs text-gray-400 mb-3">
-          Last cloud sync: {lastSyncAt ? new Date(lastSyncAt).toLocaleString() : "never"}
+          {t("settings.lastSync", { when: lastSyncAt ? new Date(lastSyncAt).toLocaleString() : t("settings.never") })}
         </p>
 
         <Button
@@ -1265,59 +1310,54 @@ function DataSection() {
           disabled={!desktop || busy !== null || summary.failed === 0}
           title={
             summary.failed > 0
-              ? "Re-queue failed sync items (e.g. after a rules fix or outage)"
-              : "No failed items to retry"
+              ? t("settings.requeueHelp")
+              : t("settings.noFailedHelp")
           }
           onClick={() => void requeueFailed()}
           className="mb-4 h-auto px-4 py-2 rounded-lg font-bold flex items-center gap-2 text-gray-700 border-gray-200 hover:bg-gray-50 disabled:opacity-50"
         >
           <RefreshCw className="w-4 h-4" />
           {busy === "requeue"
-            ? "Retrying."
-            : `Retry failed sync (${summary.failed})`}
+            ? t("settings.retrying")
+            : t("settings.retryFailed", { count: summary.failed })}
         </Button>
 
         <div className="grid md:grid-cols-2 gap-3">
           <Button
             disabled={!desktop || busy !== null}
-            title={desktop ? "Export a versioned JSON snapshot" : "Available in the desktop app"}
+            title={desktop ? t("settings.exportSnapshot") : t("settings.desktopOnly")}
             onClick={() => void exportSnapshot()}
             className="h-auto bg-white border border-gray-200 text-gray-700 px-4 py-3 rounded-xl font-bold hover:bg-gray-50 transition flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <Download className="w-4 h-4" />
-            {busy === "export" ? "Exporting." : "Export JSON"}
+            {busy === "export" ? t("settings.exporting") : t("settings.exportJson")}
           </Button>
           <Button
             disabled={!desktop || busy !== null}
-            title={desktop ? "Import a snapshot (replaces local data)" : "Available in the desktop app"}
+            title={desktop ? t("settings.importSnapshot") : t("settings.desktopOnly")}
             onClick={() => void chooseImport()}
             className="h-auto bg-white border border-gray-200 text-gray-700 px-4 py-3 rounded-xl font-bold hover:bg-gray-50 transition flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <Upload className="w-4 h-4" />
-            {busy === "import" ? "Reading." : "Import JSON"}
+            {busy === "import" ? t("settings.reading") : t("settings.importJson")}
           </Button>
         </div>
 
         <p className="text-xs text-gray-400 mt-4">
-          Export includes sales, tabs, catalog, inventory, categories, staff
-          metadata, settings, and reservations — never PIN hashes or pending
-          sync rows. Import validates the snapshot version, replaces local
-          business data after confirmation, keeps existing local PINs by staff
-          id, and clears the outbox without replaying cloud sync. There is no
-          data reset: the POS remains the source of truth for its company.
+          {t("settings.exportHelp")}
         </p>
       </div>
 
       <ConfirmDialog
         open={pendingImport !== null}
-        title="Replace local business data?"
+        title={t("settings.replaceTitle")}
         description={
           pendingImport
-            ? `Importing ${pendingImport.fileName} (${pendingImport.summary}) replaces all local business data and clears pending sync. Existing staff PINs on this terminal are kept.`
+            ? t("settings.replaceDesc", { file: pendingImport.fileName, summary: pendingImport.summary })
             : undefined
         }
-        confirmLabel="Replace data"
-        cancelLabel="Cancel"
+        confirmLabel={t("settings.replaceData")}
+        cancelLabel={t("settings.cancel")}
         destructive
         pending={busy === "import"}
         onOpenChange={(open) => {
@@ -1330,6 +1370,7 @@ function DataSection() {
 }
 
 export function SettingsScreen() {
+  const t = useI18n((s) => s.t);
   const session = useSession((s) => s.session);
   const settings = useSettings((s) => s.settings);
   const lastSavedAt = useSettings((s) => s.lastSavedAt);
@@ -1366,7 +1407,7 @@ export function SettingsScreen() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="h-20 bg-white border-b border-gray-200 px-4 flex items-center justify-between shrink-0">
-        <h1 className="text-xl font-bold text-gray-900">Settings</h1>
+        <h1 className="text-xl font-bold text-gray-900">{t("settings.title")}</h1>
 
         <div className="flex items-center gap-3 bg-white px-4 py-2 border border-gray-100 rounded-xl shadow-sm">
           <span className="w-10 h-10 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold border-2 border-orange-50">
@@ -1377,7 +1418,7 @@ export function SettingsScreen() {
               {currentName}
             </span>
             <span className="text-[10px] text-gray-400 uppercase tracking-wider font-medium mt-0.5">
-              {session?.staffRole === "manager" ? "Manager" : "Cashier"}
+              {session?.staffRole === "manager" ? t("staff.manager") : t("staff.cashier")}
             </span>
           </div>
         </div>
@@ -1398,7 +1439,7 @@ export function SettingsScreen() {
                     : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
                 }`}
               >
-                <Icon className="w-4 h-4" /> {label}
+                <Icon className="w-4 h-4" /> {t(label)}
                 {dirtyTabs[id] ? (
                   <span className="w-2 h-2 rounded-full bg-amber-500" />
                 ) : null}
@@ -1410,10 +1451,11 @@ export function SettingsScreen() {
         <div className="flex items-center gap-3 text-xs text-gray-400 shrink-0">
           <Cloud className="w-4 h-4" />
           <span>
-            Last saved:{" "}
-            {lastSavedAt
-              ? formatDateTime(lastSavedAt, settings.dateFormat)
-              : "never"}
+            {t("settings.lastSaved", {
+              when: lastSavedAt
+                ? formatDateTime(lastSavedAt, settings.dateFormat)
+                : t("settings.never"),
+            })}
           </span>
         </div>
       </div>
@@ -1441,10 +1483,10 @@ export function SettingsScreen() {
 
       <ConfirmDialog
         open={pendingSwitch !== null}
-        title="Discard unsaved changes?"
-        description="The current section has edits that have not been saved."
-        confirmLabel="Discard"
-        cancelLabel="Keep editing"
+        title={t("settings.discardTitle")}
+        description={t("settings.discardDesc")}
+        confirmLabel={t("settings.discard")}
+        cancelLabel={t("settings.keepEditing")}
         destructive
         onOpenChange={(open) => {
           if (!open) setPendingSwitch(null);

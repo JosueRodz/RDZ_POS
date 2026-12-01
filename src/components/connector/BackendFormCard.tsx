@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { CloudOff, Loader2, PlugZap, Search, Trash2 } from "lucide-react";
+import { CloudOff, Eye, EyeOff, Loader2, PlugZap, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useI18n } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { getConnectorConfig, resolveConfig } from "@/lib/firebase/config";
 import {
@@ -23,18 +24,20 @@ const LABEL_CLASS =
 const SECTION_CARD =
   "bg-white border border-gray-100 rounded-2xl p-5 shadow-sm";
 
-const ENVIRONMENTS: { id: ConnectorForm["environment"]; label: string }[] = [
-  { id: "production", label: "Production" },
-  { id: "staging", label: "Staging" },
-  { id: "emulator", label: "Emulator (local)" },
+const ENVIRONMENTS: { id: ConnectorForm["environment"]; labelKey: "connector.production" | "connector.staging" | "connector.emulator" }[] = [
+  { id: "production", labelKey: "connector.production" },
+  { id: "staging", labelKey: "connector.staging" },
+  { id: "emulator", labelKey: "connector.emulator" },
 ];
 
 export function BackendFormCard() {
+  const t = useI18n((s) => s.t);
   const [saved, setSaved] = useState<ConnectorConfig | null>(null);
   const [form, setForm] = useState<ConnectorForm>(EMPTY_FORM);
   const [loading, setLoading] = useState(true);
   const [discovering, setDiscovering] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showApiKey, setShowApiKey] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -77,7 +80,7 @@ export function BackendFormCard() {
     try {
       const discovered = await discoverConfig(form.projectId, form.environment);
       setForm({ ...formFromConfig(discovered), mode: "discover" });
-      toast.success("Config discovered - review and save");
+      toast.success(t("connector.configDiscovered"));
     } catch (err) {
       toast.error(err instanceof DiscoveryError ? err.message : String(err));
     } finally {
@@ -94,7 +97,7 @@ export function BackendFormCard() {
     setSaving(true);
     try {
       await saveConnector(result.config);
-      toast.success("Connector saved - restart the POS to connect");
+      toast.success(t("connector.savedRestart"));
       await refresh();
     } catch (err) {
       toast.error(String(err));
@@ -106,7 +109,7 @@ export function BackendFormCard() {
   async function onRemove() {
     try {
       await clearConnector();
-      toast.success("Saved connector removed - restart to fall back to build config");
+      toast.success(t("connector.removedFallback"));
       await refresh();
     } catch (err) {
       toast.error(String(err));
@@ -115,15 +118,15 @@ export function BackendFormCard() {
 
   return (
     <div className={SECTION_CARD}>
-      <h2 className="text-lg font-bold text-gray-900 mb-4">Easy2Bill Backend</h2>
+      <h2 className="text-lg font-bold text-gray-900 mb-4">{t("connector.backendTitle")}</h2>
 
       {loading ? (
-        <p className="text-sm text-gray-400">Loading.</p>
+        <p className="text-sm text-gray-400">{t("connector.loading")}</p>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 mb-4">
             <div>
-              <label className={LABEL_CLASS}>Environment</label>
+              <label className={LABEL_CLASS}>{t("connector.environment")}</label>
               <select
                 value={form.environment}
                 onChange={(event) =>
@@ -134,15 +137,15 @@ export function BackendFormCard() {
                 }
                 className={FIELD_CLASS}
               >
-                {ENVIRONMENTS.map(({ id, label }) => (
+                {ENVIRONMENTS.map(({ id, labelKey }) => (
                   <option key={id} value={id}>
-                    {label}
+                    {t(labelKey)}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className={LABEL_CLASS}>Setup mode</label>
+              <label className={LABEL_CLASS}>{t("connector.setupMode")}</label>
               <select
                 value={form.mode}
                 onChange={(event) =>
@@ -150,15 +153,15 @@ export function BackendFormCard() {
                 }
                 className={FIELD_CLASS}
               >
-                <option value="discover">Discover from project id</option>
-                <option value="manual">Paste full config</option>
+                <option value="discover">{t("connector.discoverMode")}</option>
+                <option value="manual">{t("connector.manualMode")}</option>
               </select>
             </div>
           </div>
 
           <div className="grid md:grid-cols-2 gap-3 mb-4">
             <div className={form.mode === "discover" ? "" : "md:col-span-2"}>
-              <label className={LABEL_CLASS}>Project ID</label>
+              <label className={LABEL_CLASS}>{t("connector.projectId")}</label>
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -187,9 +190,7 @@ export function BackendFormCard() {
               </div>
               {form.mode === "discover" ? (
                 <p className="text-xs text-gray-400 mt-1.5">
-                  Fetches the web config from{" "}
-                  <code>{form.projectId || "project"}.firebaseapp.com/__/firebase/init.json</code>.
-                  Requires Firebase Hosting; use "Paste full config" otherwise.
+                  {t("connector.discoverHelp", { host: `${form.projectId || "project"}.firebaseapp.com/__/firebase/init.json` })}
                 </p>
               ) : null}
             </div>
@@ -197,16 +198,29 @@ export function BackendFormCard() {
             {form.mode === "manual" ? (
               <>
                 <div>
-                  <label className={LABEL_CLASS}>API Key</label>
-                  <input
-                    type="text"
-                    value={form.apiKey}
-                    onChange={(event) => setForm({ ...form, apiKey: event.target.value })}
-                    className={FIELD_CLASS}
-                  />
+                  <label className={LABEL_CLASS}>{t("connector.apiKey")}</label>
+                  <div className="relative">
+                    <input
+                      type={showApiKey ? "text" : "password"}
+                      value={form.apiKey}
+                      onChange={(event) => setForm({ ...form, apiKey: event.target.value })}
+                      className={`${FIELD_CLASS} pr-10`}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowApiKey((v) => !v)}
+                      aria-label={showApiKey ? t("connector.hideKey") : t("connector.showKey")}
+                      title={showApiKey ? t("connector.hideKey") : t("connector.showKey")}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    >
+                      {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>App ID</label>
+                  <label className={LABEL_CLASS}>{t("connector.appId")}</label>
                   <input
                     type="text"
                     value={form.appId}
@@ -215,7 +229,7 @@ export function BackendFormCard() {
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Auth Domain (optional)</label>
+                  <label className={LABEL_CLASS}>{t("connector.authDomain")}</label>
                   <input
                     type="text"
                     value={form.authDomain}
@@ -230,23 +244,38 @@ export function BackendFormCard() {
             ) : (
               <div className="grid grid-cols-2 gap-3 content-start">
                 <div>
-                  <label className={LABEL_CLASS}>API Key</label>
-                  <input
-                    type="text"
-                    value={form.apiKey}
-                    readOnly
-                    className={`${FIELD_CLASS} ${form.apiKey ? "" : "text-gray-400 italic"}`}
-                    placeholder={form.apiKey ? "" : "Fill via Discover"}
-                  />
+                  <label className={LABEL_CLASS}>{t("connector.apiKey")}</label>
+                  <div className="relative">
+                    <input
+                      type={showApiKey ? "text" : "password"}
+                      value={form.apiKey}
+                      readOnly
+                      className={`${FIELD_CLASS} pr-10 ${form.apiKey ? "" : "text-gray-400 italic"}`}
+                      placeholder={form.apiKey ? "" : t("connector.fillViaDiscover")}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    {form.apiKey ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowApiKey((v) => !v)}
+                        aria-label={showApiKey ? t("connector.hideKey") : t("connector.showKey")}
+                        title={showApiKey ? t("connector.hideKey") : t("connector.showKey")}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                      >
+                        {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>App ID</label>
+                  <label className={LABEL_CLASS}>{t("connector.appId")}</label>
                   <input
                     type="text"
                     value={form.appId}
                     readOnly
                     className={`${FIELD_CLASS} ${form.appId ? "" : "text-gray-400 italic"}`}
-                    placeholder={form.appId ? "" : "Fill via Discover"}
+                    placeholder={form.appId ? "" : t("connector.fillViaDiscover")}
                   />
                 </div>
               </div>
@@ -256,7 +285,7 @@ export function BackendFormCard() {
           {form.environment === "emulator" ? (
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div>
-                <label className={LABEL_CLASS}>Emulator host</label>
+                <label className={LABEL_CLASS}>{t("connector.emulatorHost")}</label>
                 <input
                   type="text"
                   value={form.emulatorHost}
@@ -267,7 +296,7 @@ export function BackendFormCard() {
                 />
               </div>
               <div>
-                <label className={LABEL_CLASS}>Emulator port</label>
+                <label className={LABEL_CLASS}>{t("connector.emulatorPort")}</label>
                 <input
                   type="number"
                   value={form.emulatorPort}
@@ -287,7 +316,7 @@ export function BackendFormCard() {
               className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50 flex items-center gap-2"
             >
               <PlugZap className="w-4 h-4" />
-              {saving ? "Saving." : "Save Connector"}
+              {saving ? t("settings.saving") : t("connector.saveConnector")}
             </Button>
             {saved ? (
               <Button
@@ -295,7 +324,7 @@ export function BackendFormCard() {
                 onClick={() => void onRemove()}
                 className="h-auto px-3 py-2 rounded-lg text-red-600 hover:bg-red-50 flex items-center gap-2"
               >
-                <Trash2 className="w-4 h-4" /> Remove saved connector
+                <Trash2 className="w-4 h-4" /> {t("connector.removeSaved")}
               </Button>
             ) : null}
           </div>
@@ -304,14 +333,13 @@ export function BackendFormCard() {
             <div className="mt-4 flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-xl p-3">
               <CloudOff className="w-4 h-4 text-amber-600 shrink-0" />
               <p className="text-sm text-amber-800">
-                Connector saved. Restart the POS to apply it.
+                {t("connector.restartToApply")}
               </p>
             </div>
           ) : null}
 
           <p className="text-xs text-gray-400 mt-4">
-            These values identify the Easy2Bill backend; they are not secrets
-            and are stored locally only.
+            {t("connector.savedValuesNote")}
           </p>
         </>
       )}
