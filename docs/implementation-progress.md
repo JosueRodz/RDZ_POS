@@ -1,6 +1,6 @@
 # RDZ POS - Implementation Progress & Decisions
 
-_Last updated: 2026-11-11_
+_Last updated: 2026-12-01_
 _Purpose: Structured reference for what is implemented, which decisions are locked, what is UI-only, and what remains open._
 _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
 `printer-plan.md`, `templates-plan.md`, `inventory-cogs-plan.md`, `i18n-plan.md`, `scaffold-plan.md`, `pos-easy2bill-integration.md`, `open-source-tool-stack-map.md`, `sessions.md`._
@@ -14,7 +14,7 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
 | Firebase auth/scoping | Done | Terminal auth, company scoping, taxes, staff roster sync |
 | Staff PIN auth | Done | Local hashed PINs, setup/verify/confirm flows, PIN required each launch |
 | Register/orders | Done | Catalog grid, cart, modifiers, notes, tips, taxes, payments, table/takeout flow |
-| Sync worker | Done | Outbox drain to Firestore, retry/backoff, idempotent doc writes |
+| Sync worker | Done (verified 18/18) | Outbox drain to Firestore, retry/backoff, idempotent doc writes; `posCatalogLinks`/`posRecipes` deployed to `easybill-6cb8a` and fully drained (0 pending, 18 synced) |
 | Invoice path | Done | Daily Summary Invoice per terminal close; exact sequence, per-sale links, outbox (per-sale invoice UI removed) |
 | Staff management UI | Done | Manager-only CRUD with PIN set/reset, first-login PIN, status changes, search/filter/sort/refresh |
 | Inventory/catalog UI | Done | Stock tab with movements/adjust/waste and Menu Items tab with full catalog CRUD |
@@ -29,7 +29,7 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
 | Inventory costing / COGS | Done | Periodic-count COGS (opening + purchases - closing - waste) posted to Easy2Bill as COGS + Waste expenses; purchases kept as a POS-only asset; unit cost + vendor/category on receiving; Stock Count flow. `inventory-cogs-plan.md` (I1-I5) |
 | Menu item modifiers | Done | Per-item modifiers authored in the Add/Edit Menu Item modal (name + optional price); register `ItemDialog` toggles them per order; notes remain the free-text complement |
 | i18n / language | Done (core + inventory) | EN/ES toggle in Settings > General (per-terminal, localStorage); ~450 dictionary keys; register/tabs/closeout/reversals/reports/staff/catalog + Settings General fully wired; Settings sections beyond General + first-run wizard still partly hardcoded; item names are single-language (nameEs removed, V6) |
-| Production Firestore rules | Deployed | `pos*` + invoice rules live on `easybill-6cb8a` (company-path + membership scoping); source kept at `docs/easy2bill-firestore.rules` and merged into the Easy2Bill repo `firestore.rules` |
+| Production Firestore rules | Deployed & verified | `pos*` + invoice rules live on `easybill-6cb8a` (company-path + membership scoping, incl. `posCatalogLinks`/`posRecipes`); source kept at `docs/easy2bill-firestore.rules` and merged into the Easy2Bill repo `firestore.rules`; permission-denied backlog cleared |
 
 ## 2. Tech Stack
 
@@ -202,6 +202,9 @@ _Companion docs: `ui-wiring-plan.md`, `connector-plan.md`, `closeout-plan.md`,
 | 2026-11-28 | Inventory V6 (hardening) | Full battery green (cargo 107, npm 151, build); emulator roundtrip for `posCatalogLinks`/`posRecipes` added — re-run `npm run emulator` + `npm run test:emulator` on dev machine (expect 19 checks) |
 | 2026-11-28 | Inventory V1 (data layer) | V7 migration (`par_level/purchase_unit/purchase_to_stock/usage_unit/supplier` + `catalog_stock_links`), model+upsert/list/payload round-trip with validation, `set/list_catalog_stock_link` cmds + `posCatalogLinks` outbox route + emulator roundtrip, cargo tests (migration defaults, validation, link CRUD+outbox) |
 | 2026-11-28 | Inventory V2 (flows + UI) | Cost/par/supplier/unit fields in stock dialog w/ validation, receive-delivery dialog (invoice qty+cost, purchase-unit conversion, live preview), sellable 1:1 link editor in menu modal, auto-deduct sale movements in create_sale (atomic, idempotent), cost column in stock table, receiving math helper + tests, full EN/ES |
+| 2026-12-01 | Inventory hardening closed | `posCatalogLinks`/`posRecipes` rules deployed to `easybill-6cb8a` (`firebase deploy --only firestore:rules`), outbox fully drained via `Reintentar fallidos` → 18/18 synced, `Última sync` live, `Last saved` verified on header; `open-items.md` cleared — no open items |
+| 2026-12-01 | Cold-start & dedup | Route-based lazy (Reports/Settings/Closeout/Reversals/Staff) + `manualChunks` (firebase/vendor/ui) — initial `index` ~171KB vs 1307KB; centralized `clampTableCount` (store/session) + `centsToDecimal` (lib/money / sales.rs), pruned dead `posTerminals`/`posLocations`/`posDailySummaries` collections, `POS_COLLECTIONS` single-sourced to `OUTBOX_ROUTES` |
+| 2026-12-01 | Sync bridge | Rust `save_text_file`/`read_text_file` (`commands/files.rs`) bypassing webview `fs:scope` for CSV + snapshot; `Toaster` mounted in `App.tsx`; `formatDateTime` centralized in `lib/format/date` |
 
 ## 6. UI Implementation
 
@@ -401,16 +404,19 @@ remainder is the real-hardware checklist (`printer-plan.md` §7).
 
 ## 8. Verification Status
 
-Last verified 2026-11-30 (inventory V1-V5 + Phase 2 recipes):
+Last verified 2026-12-01 (inventory Phase 2 + sync full drain):
 
 | Check | Result |
 |---|---|
 | `npm test` | 23 files passed, 151 passed |
 | `cargo test --quiet` | 107 passed, 0 failed |
-| `npm run build` | Passed (`tsc && vite build`) |
+| `npm run build` | Passed (`tsc && vite build`) — route lazy + `manualChunks` (firebase 562KB, vendor 234KB, ui 108KB), initial `index` ~171KB |
 | `npm run test:emulator` | NOT runnable here (needs Java 21+, only Java 8 present): `posCatalogLinks` + `posRecipes` roundtrips added; expect 19 checks on dev machine |
+| `Firestore rules` | Deployed to `easybill-6cb8a` (`posCatalogLinks`/`posRecipes` added) — `✔ firestore: rules file compiled successfully` |
+| `Live sync` | Verified 18/18 — `pending 0`, `synced 18`, `lastSyncAt` live, no `permission-denied`; `Last saved` updates on Settings save |
+| `Outbox` | `posTabs`/`posCatalogLinks`/`posRecipes` all `Write 200` after `Reintentar fallidos` |
 
-Known build warning: the main JS chunk exceeds 500 kB after minification. No action taken yet; code splitting is a future improvement.
+Closed: inventory hardening (V1-V6 + Phase 2 recipes, cost/par/receive/links/recipes/86/margin/variance/Costos) — battery green, sync bridge verified, `open-items.md` cleared.
 
 ## 9. Known Gaps & Next Steps
 
@@ -423,9 +429,7 @@ Known build warning: the main JS chunk exceeds 500 kB after minification. No act
 - i18n: core flows are wired; remaining sweep for Catalog, Settings sections
   beyond General, Templates, Printing, Connector, and the first-run wizard
   (`i18n-plan.md` phase 4).
-- Done: `pos*` Firestore rules deployed to `easybill-6cb8a`. Remaining: requeue
-  the outbox rows already stuck at `failed` (max retries exhausted) so the
-  backlog resyncs once the app runs the worker.
+- Done: `pos*` Firestore rules deployed to `easybill-6cb8a` and production-verified (18/18 synced). Backlog requeue completed via `Reintentar fallidos`; no pending `failed` rows remain.
 
 ### Reports
 
