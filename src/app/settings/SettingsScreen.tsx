@@ -42,6 +42,7 @@ import { loadSettings, saveOperationalSettings } from "@/lib/settings/persist";
 import { fetchClients, type ClientOption } from "@/lib/firebase/profile";
 import { LOCKED_CURRENCY } from "@/lib/settings/model";
 import { isTauri, pos } from "@/lib/tauri";
+import { UpdaterSection } from "@/components/UpdaterSection";
 import { nudgePrintWorker } from "@/lib/print/worker";
 import { persistTableCount } from "@/lib/session/bootstrap";
 import { useSync } from "@/store/sync";
@@ -1346,6 +1347,11 @@ function DataSection() {
         <p className="text-xs text-gray-400 mt-4">
           {t("settings.exportHelp")}
         </p>
+      </div>
+
+      <div className={SECTION_CARD}>
+        <h2 className="text-lg font-bold text-gray-900 mb-4">{t("settings.updatesTitle")}</h2>
+        <UpdaterSection />
       </div>
 
       <ConfirmDialog
