@@ -8,6 +8,7 @@ use crate::models::{PendingReceiving, PendingReceivingLine, StockMovement};
 use super::inventory::{inventory_payload, movement_payload, normalize_alias};
 use super::outbox::{enqueue_conn, requeue_conn};
 
+#[allow(dead_code)]
 pub fn fingerprint_for(supplier: &str, invoice_number: Option<&str>, invoice_date: Option<&str>, grand_total_cents: i64) -> String {
     let norm_sup = normalize_alias(supplier);
     if let Some(num) = invoice_number.filter(|s| !s.trim().is_empty()) {
@@ -48,6 +49,7 @@ fn pending_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PendingReceivin
     })
 }
 
+#[allow(dead_code)]
 const PENDING_COLS: &str = "id, company_id, location_id, supplier_name, custom_vendor_id, invoice_number, invoice_date, lines_json, status, subtotal_cents, tax_cents, grand_total_cents, fingerprint, submitted_by_key_id, submitted_by_key_name, submitted_at, movement_ids_json, confirmed_by, confirmed_at, expense_id, created_at, updated_at";
 
 pub fn upsert_pending_receiving_conn(conn: &Connection, pr: &PendingReceiving) -> Result<PendingReceiving, String> {
@@ -165,6 +167,7 @@ pub fn find_duplicate_fingerprint_conn(conn: &Connection, fingerprint: &str, exc
 
 /// Confirm a pending receiving: creates stock movements, updates last costs, learns aliases/conversions, creates expense via outbox, marks confirmed.
 /// Caller must verify manager PIN before invoking.
+#[allow(unused_variables, unused_assignments)]
 pub fn confirm_pending_receiving_conn(
     conn: &Connection,
     id: &str,
@@ -442,6 +445,7 @@ pub fn upsert_pending_receiving(state: State<'_, DbState>, pending: PendingRecei
     upsert_pending_receiving_conn(&conn, &pending)
 }
 
+#[allow(non_snake_case)]
 #[tauri::command]
 pub fn confirm_pending_receiving(
     state: State<'_, DbState>,
@@ -455,6 +459,7 @@ pub fn confirm_pending_receiving(
     confirm_pending_receiving_conn(&conn, &id, &confirmedBy, lines, conversionCorrections.unwrap_or_default(), expenseCategory)
 }
 
+#[allow(non_snake_case)]
 #[tauri::command]
 pub fn reject_pending_receiving(state: State<'_, DbState>, id: String, rejectedBy: String) -> Result<PendingReceiving, String> {
     let conn = crate::commands::lock_conn(&state)?;
@@ -506,12 +511,14 @@ pub fn reverse_pending_receiving_conn(conn: &Connection, id: &str, reversed_by: 
     get_pending_receiving_conn(conn, id)?.ok_or_else(|| "not found after reversal".to_string())
 }
 
+#[allow(non_snake_case)]
 #[tauri::command]
 pub fn reverse_pending_receiving(state: State<'_, DbState>, id: String, reversedBy: String) -> Result<PendingReceiving, String> {
     let conn = crate::commands::lock_conn(&state)?;
     reverse_pending_receiving_conn(&conn, &id, &reversedBy)
 }
 
+#[allow(non_snake_case)]
 #[tauri::command]
 pub fn check_duplicate_receiving(state: State<'_, DbState>, fingerprint: String, excludeId: Option<String>) -> Result<Option<PendingReceiving>, String> {
     let conn = crate::commands::lock_conn(&state)?;
