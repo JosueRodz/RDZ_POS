@@ -197,6 +197,8 @@ export const pos = {
   }) => invoke<PendingReceiving>("confirm_pending_receiving", input),
   rejectPendingReceiving: (id: string, rejectedBy: string) =>
     invoke<PendingReceiving>("reject_pending_receiving", { id, rejectedBy }),
+  reversePendingReceiving: (id: string, reversedBy: string) =>
+    invoke<PendingReceiving>("reverse_pending_receiving", { id, reversedBy }),
   checkDuplicateReceiving: (fingerprint: string, excludeId?: string | null) =>
     invoke<PendingReceiving | null>("check_duplicate_receiving", { fingerprint, excludeId }),
 };

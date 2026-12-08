@@ -1,0 +1,49 @@
+import { collection, getDocs } from "firebase/firestore";
+import { getDb } from "@/lib/firebase/profile";
+import { companyCollection } from "@/lib/firebase/paths";
+import { pos } from "@/lib/tauri";
+import type { PendingReceiving } from "@/lib/types";
+
+const PENDING_COLLECTION = "posPendingReceivings";
+
+export async function syncPendingReceivings(companyId: string): Promise<number> {
+  const db = getDb();
+  if (!db) return 0;
+  try {
+    const snap = await getDocs(collection(db, companyCollection(companyId, PENDING_COLLECTION)));
+    let count = 0;
+    for (const doc of snap.docs) {
+      const data = doc.data() as Record<string, unknown>;
+      // Normalize to PendingReceiving shape expected by Rust upsert
+      const pr: PendingReceiving = {
+        id: (data.id as string) ?? doc.id,
+        companyId: (data.companyId as string) ?? companyId,
+        locationId: (data.locationId as string) ?? "",
+        supplierName: (data.supplierName as string) ?? (data.supplier as string) ?? "Unknown",
+        customVendorId: (data.customVendorId as string) ?? null,
+        invoiceNumber: (data.invoiceNumber as string) ?? null,
+        invoiceDate: (data.invoiceDate as string) ?? null,
+        status: (data.status as PendingReceiving["status"]) ?? "pending",
+        lines: (data.lines as PendingReceiving["lines"]) ?? [],
+        subtotalCents: (data.subtotalCents as number) ?? (data.subtotal as number) ?? 0,
+        taxCents: (data.taxCents as number) ?? (data.tax as number) ?? 0,
+        grandTotalCents: (data.grandTotalCents as number) ?? (data.grandTotal as number) ?? 0,
+        fingerprint: (data.fingerprint as string) ?? "",
+        submittedByKeyId: (data.submittedByKeyId as string) ?? null,
+        submittedByKeyName: (data.submittedByKeyName as string) ?? null,
+        submittedAt: (data.submittedAt as number) ?? Date.now(),
+        confirmedBy: (data.confirmedBy as string) ?? null,
+        confirmedAt: (data.confirmedAt as number) ?? null,
+        expenseId: (data.expenseId as string) ?? null,
+        movementIds: (data.movementIds as string[]) ?? [],
+        createdAt: (data.createdAt as number) ?? Date.now(),
+        updatedAt: (data.updatedAt as number) ?? Date.now(),
+      };
+      await pos.upsertPendingReceiving(pr);
+      count++;
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}

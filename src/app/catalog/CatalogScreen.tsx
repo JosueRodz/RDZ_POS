@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ManagerPinPrompt } from "@/components/ManagerPinPrompt";
+import { PendingInbox } from "@/components/pending/PendingInbox";
 import { useI18n, type DictKey } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/format/date";
 import {
@@ -94,7 +95,7 @@ const WASTE_REASONS = [
   "Overstock / Old Batch",
 ];
 
-type InventoryTab = "stock" | "menu";
+type InventoryTab = "stock" | "menu" | "inbox";
 
 type StockDialog =
   | { mode: "new" }
@@ -891,6 +892,7 @@ export function CatalogScreen() {
             [
               { id: "stock", label: "catalog.tabStock" },
               { id: "menu", label: "catalog.tabMenu" },
+              { id: "inbox", label: "catalog.tabInbox" as DictKey },
             ] as { id: InventoryTab; label: DictKey }[]
           ).map(({ id, label }) => (
             <Button
@@ -908,13 +910,15 @@ export function CatalogScreen() {
           ))}
         </div>
 
-        <Button
-          onClick={() => (activeTab === "stock" ? openNewStock() : openNewMenu())}
-          className="bg-orange-500 hover:bg-orange-600 text-white px-3 py-2 rounded-lg text-sm font-bold flex items-center gap-2 shadow-md shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          {activeTab === "stock" ? t("catalog.newStockItem") : t("catalog.newMenuItem")}
-        </Button>
+        {activeTab !== "inbox" ? (
+          <Button
+            onClick={() => (activeTab === "stock" ? openNewStock() : openNewMenu())}
+            className="bg-orange-500 hover:bg-orange-600 text-white px-3 py-2 rounded-lg text-sm font-bold flex items-center gap-2 shadow-md shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            {activeTab === "stock" ? t("catalog.newStockItem") : t("catalog.newMenuItem")}
+          </Button>
+        ) : null}
       </div>
 
       <div className="flex-1 overflow-y-auto p-6 bg-white">
@@ -1209,6 +1213,8 @@ export function CatalogScreen() {
               </div>
             </div>
           </>
+        ) : activeTab === "inbox" ? (
+          <PendingInbox />
         ) : (
           <>
             <div className="flex justify-between items-center mb-4">

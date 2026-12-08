@@ -53,6 +53,10 @@ service cloud.firestore {
       match /posCategories/{id}       { allow read, create, update, delete: if isMemberOf(companyId); }
       match /posSettings/{doc}        { allow read, write: if isMemberOf(companyId); }
 
+      // Pending receivings inbox — MCP server writes pending, POS confirms/rejects
+      // Agent writes require write:posReceiving scope (enforced server-side); POS terminals write as member.
+      match /posPendingReceivings/{id} { allow read, create, update: if isMemberOf(companyId); }
+
       // Daily Summary Invoices (POS-created; Easy2Bill reads/edits)
       match /invoices/{id}            { allow read, create, update: if isMemberOf(companyId); }
     }

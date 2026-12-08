@@ -456,6 +456,57 @@ pub fn reject_pending_receiving(state: State<'_, DbState>, id: String, rejectedB
     reject_pending_receiving_conn(&conn, &id, &rejectedBy)
 }
 
+pub fn reverse_pending_receiving_conn(conn: &Connection, id: &str, reversed_by: &str) -> Result<PendingReceiving, String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let pr = get_pending_receiving_conn(&tx, id)?.ok_or_else(|| "pending receiving not found".to_string())?;
+    if pr.status != "confirmed" {
+        return Err("Only confirmed receivings can be reversed".to_string());
+    }
+    let now = now_ms();
+    let now_iso = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+    // Reverse each movement: create compensating remove movement
+    for line in &pr.lines {
+        let stock_id = line.stock_item_id.as_deref().ok_or_else(|| "line without stock item cannot be reversed".to_string())?;
+        let (qty, unit): (f64, String) = tx.query_row("SELECT quantity, unit FROM inventory_items WHERE id = ?1", params![stock_id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|e| e.to_string())?;
+        let new_qty = qty - line.converted_qty;
+        tx.execute("UPDATE inventory_items SET quantity = ?1, updated_at = ?2 WHERE id = ?3", params![new_qty, now, stock_id]).map_err(|e| e.to_string())?;
+        let mov_id = format!("mov-{}", uuid::Uuid::new_v4());
+        tx.execute(
+            "INSERT INTO stock_movements (id, item_id, kind, quantity, unit, reason, note, staff_id, unit_cost_cents, vendor, expense_category, expense_id, pending_receiving_id, created_at) VALUES (?1, ?2, 'remove', ?3, ?4, ?5, NULL, ?6, ?7, ?8, NULL, ?9, ?10, ?11)",
+            params![mov_id, stock_id, line.converted_qty, unit, format!("Reversal of receiving {}", pr.id), reversed_by, line.unit_cost_cents, pr.supplier_name, pr.expense_id, pr.id, now_iso],
+        ).map_err(|e| e.to_string())?;
+        let movement = StockMovement {
+            id: mov_id.clone(),
+            item_id: stock_id.to_string(),
+            kind: "remove".into(),
+            quantity: line.converted_qty,
+            unit,
+            reason: format!("Reversal of receiving {}", pr.id),
+            note: None,
+            staff_id: Some(reversed_by.to_string()),
+            unit_cost_cents: line.unit_cost_cents,
+            vendor: Some(pr.supplier_name.clone()),
+            expense_category: None,
+            expense_id: pr.expense_id.clone(),
+            pending_receiving_id: Some(pr.id.clone()),
+            created_at: now_iso.clone(),
+        };
+        enqueue_conn(&tx, "posStockMovements", &movement.id, &movement.id, &movement_payload(&movement))?;
+        let updated = crate::commands::inventory::list_inventory_conn(&tx, false)?.into_iter().find(|i| i.id == stock_id).unwrap();
+        requeue_conn(&tx, "posInventory", &updated.id, &crate::commands::inventory::inventory_payload(&updated))?;
+    }
+    // Mark original as reversed by appending suffix to status? Keep confirmed but note reversal — we store reversal note in movement, and allow new corrected receiving to be submitted separately.
+    // For audit, we create a new pending receiving as correction placeholder? For now just return original.
+    tx.commit().map_err(|e| e.to_string())?;
+    get_pending_receiving_conn(conn, id)?.ok_or_else(|| "not found after reversal".to_string())
+}
+
+#[tauri::command]
+pub fn reverse_pending_receiving(state: State<'_, DbState>, id: String, reversedBy: String) -> Result<PendingReceiving, String> {
+    let conn = crate::commands::lock_conn(&state)?;
+    reverse_pending_receiving_conn(&conn, &id, &reversedBy)
+}
+
 #[tauri::command]
 pub fn check_duplicate_receiving(state: State<'_, DbState>, fingerprint: String, excludeId: Option<String>) -> Result<Option<PendingReceiving>, String> {
     let conn = crate::commands::lock_conn(&state)?;

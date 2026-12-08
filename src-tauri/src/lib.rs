@@ -95,6 +95,7 @@ pub fn run() {
             commands::pending_receivings::upsert_pending_receiving,
             commands::pending_receivings::confirm_pending_receiving,
             commands::pending_receivings::reject_pending_receiving,
+            commands::pending_receivings::reverse_pending_receiving,
             commands::pending_receivings::check_duplicate_receiving,
         ])
         .run(tauri::generate_context!())
