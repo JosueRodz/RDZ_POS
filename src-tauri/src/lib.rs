@@ -90,6 +90,12 @@ pub fn run() {
             commands::printing::cancel_print_job,
             commands::printing::get_printer_config,
             commands::printing::save_printer_config,
+            commands::pending_receivings::list_pending_receivings,
+            commands::pending_receivings::get_pending_receiving,
+            commands::pending_receivings::upsert_pending_receiving,
+            commands::pending_receivings::confirm_pending_receiving,
+            commands::pending_receivings::reject_pending_receiving,
+            commands::pending_receivings::check_duplicate_receiving,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -334,6 +334,7 @@ mod tests {
                 purchase_to_stock: None,
                 usage_unit: None,
                 supplier: None,
+                supplier_aliases: vec![],
                 created_at: 0,
                 updated_at: 0,
             },

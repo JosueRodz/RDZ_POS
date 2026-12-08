@@ -9,6 +9,8 @@ import type {
   InventoryCount,
   InvoiceLink,
   OutboxEntry,
+  PendingReceiving,
+  PendingReceivingLine,
   PrintJob,
   PrinterConfig,
   Recipe,
@@ -180,4 +182,21 @@ export const pos = {
   getPrinterConfig: () => invoke<PrinterConfig | null>("get_printer_config"),
   savePrinterConfig: (config: Record<string, unknown>) =>
     invoke<void>("save_printer_config", { config }),
+
+  listPendingReceivings: (status?: string | null, limit?: number) =>
+    invoke<PendingReceiving[]>("list_pending_receivings", { status, limit }),
+  getPendingReceiving: (id: string) =>
+    invoke<PendingReceiving | null>("get_pending_receiving", { id }),
+  upsertPendingReceiving: (pending: PendingReceiving) =>
+    invoke<PendingReceiving>("upsert_pending_receiving", { pending }),
+  confirmPendingReceiving: (input: {
+    id: string;
+    confirmedBy: string;
+    lines: PendingReceivingLine[];
+    conversionCorrections?: [string, number][];
+  }) => invoke<PendingReceiving>("confirm_pending_receiving", input),
+  rejectPendingReceiving: (id: string, rejectedBy: string) =>
+    invoke<PendingReceiving>("reject_pending_receiving", { id, rejectedBy }),
+  checkDuplicateReceiving: (fingerprint: string, excludeId?: string | null) =>
+    invoke<PendingReceiving | null>("check_duplicate_receiving", { fingerprint, excludeId }),
 };

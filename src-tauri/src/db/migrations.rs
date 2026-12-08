@@ -288,7 +288,43 @@ CREATE TABLE IF NOT EXISTS recipes (
 ALTER TABLE catalog_items ADD COLUMN manual_86 INTEGER NOT NULL DEFAULT 0;
 "#;
 
-const MIGRATIONS: &[&str] = &[V1_SCHEMA, V2_SCHEMA, V3_SCHEMA, V4_SCHEMA, V5_SCHEMA, V6_SCHEMA, V7_SCHEMA, V8_SCHEMA];
+const V9_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS pending_receivings (
+  id                    TEXT PRIMARY KEY,
+  company_id            TEXT NOT NULL,
+  location_id           TEXT NOT NULL,
+  supplier_name         TEXT NOT NULL,
+  custom_vendor_id      TEXT,
+  invoice_number        TEXT,
+  invoice_date          TEXT,
+  status                TEXT NOT NULL DEFAULT 'pending',
+  lines_json            TEXT NOT NULL DEFAULT '[]',
+  subtotal_cents        INTEGER NOT NULL DEFAULT 0,
+  tax_cents             INTEGER NOT NULL DEFAULT 0,
+  grand_total_cents     INTEGER NOT NULL DEFAULT 0,
+  fingerprint           TEXT NOT NULL,
+  submitted_by_key_id   TEXT,
+  submitted_by_key_name TEXT,
+  submitted_at          INTEGER NOT NULL,
+  confirmed_by          TEXT,
+  confirmed_at          INTEGER,
+  expense_id            TEXT,
+  movement_ids_json     TEXT NOT NULL DEFAULT '[]',
+  created_at            INTEGER NOT NULL,
+  updated_at            INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pending_receivings_status ON pending_receivings(status, fingerprint);
+CREATE INDEX IF NOT EXISTS idx_pending_receivings_company ON pending_receivings(company_id, location_id);
+CREATE INDEX IF NOT EXISTS idx_pending_receivings_submitted ON pending_receivings(submitted_at);
+
+ALTER TABLE inventory_items ADD COLUMN supplier_aliases_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE stock_movements ADD COLUMN expense_id TEXT;
+ALTER TABLE stock_movements ADD COLUMN pending_receiving_id TEXT;
+CREATE INDEX IF NOT EXISTS idx_stock_movements_expense ON stock_movements(expense_id);
+CREATE INDEX IF NOT EXISTS idx_stock_movements_pending ON stock_movements(pending_receiving_id);
+"#;
+
+const MIGRATIONS: &[&str] = &[V1_SCHEMA, V2_SCHEMA, V3_SCHEMA, V4_SCHEMA, V5_SCHEMA, V6_SCHEMA, V7_SCHEMA, V8_SCHEMA, V9_SCHEMA];
 
 pub fn run_migrations(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn
@@ -327,16 +363,17 @@ mod tests {
                    'kv','staff','catalog_items','catalog_modifiers','sales','sale_items',
                    'tabs','reversals','closeouts','invoice_links','outbox',
                    'categories','inventory_items','stock_movements','reservations',
-                   'print_jobs','inventory_counts','catalog_stock_links','recipes')",
+                   'print_jobs','inventory_counts','catalog_stock_links','recipes',
+                   'pending_receivings')",
                 [],
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(count, 19);
+        assert_eq!(count, 20);
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
     }
 
     #[test]

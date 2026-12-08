@@ -145,6 +145,12 @@ export type InventoryUnit = (typeof INVENTORY_UNITS)[number];
 export const STOCK_MOVEMENT_KINDS = ["add", "remove", "waste", "sale", "count-adjustment"] as const;
 export type StockMovementKind = (typeof STOCK_MOVEMENT_KINDS)[number];
 
+export interface SupplierAlias {
+  productName: string;
+  sku?: string | null;
+  normalized: string;
+}
+
 export interface InventoryItem {
   id: string;
   sku?: string | null;
@@ -160,6 +166,7 @@ export interface InventoryItem {
   purchaseToStock?: number | null;
   usageUnit?: string | null;
   supplier?: string | null;
+  supplierAliases?: SupplierAlias[];
   createdAt: number;
   updatedAt: number;
 }
@@ -183,7 +190,49 @@ export interface StockMovement {
   unitCostCents: number;
   vendor?: string | null;
   expenseCategory?: string | null;
+  expenseId?: string | null;
+  pendingReceivingId?: string | null;
   createdAt: string;
+}
+
+export type PendingReceivingStatus = "pending" | "confirmed" | "rejected";
+
+export interface PendingReceivingLine {
+  receiptDescription: string;
+  sku?: string | null;
+  stockItemId?: string | null;
+  matchFlag: "matched" | "unmatched" | "ambiguous";
+  receiptQty: number;
+  receiptUnit: string;
+  convertedQty: number;
+  unitCostCents: number;
+  lineTotalCents: number;
+  lineTaxCents: number;
+}
+
+export interface PendingReceiving {
+  id: string;
+  companyId: string;
+  locationId: string;
+  supplierName: string;
+  customVendorId?: string | null;
+  invoiceNumber?: string | null;
+  invoiceDate?: string | null;
+  status: PendingReceivingStatus;
+  lines: PendingReceivingLine[];
+  subtotalCents: number;
+  taxCents: number;
+  grandTotalCents: number;
+  fingerprint: string;
+  submittedByKeyId?: string | null;
+  submittedByKeyName?: string | null;
+  submittedAt: number;
+  confirmedBy?: string | null;
+  confirmedAt?: number | null;
+  expenseId?: string | null;
+  movementIds: string[];
+  createdAt: number;
+  updatedAt: number;
 }
 
 export const RESERVATION_STATUSES = [

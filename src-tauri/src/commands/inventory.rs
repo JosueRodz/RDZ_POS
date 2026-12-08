@@ -26,6 +26,7 @@ pub fn inventory_payload(item: &InventoryItem) -> serde_json::Value {
         "purchaseToStock": item.purchase_to_stock,
         "usageUnit": item.usage_unit,
         "supplier": item.supplier,
+        "supplierAliases": item.supplier_aliases,
         "createdAt": item.created_at,
         "updatedAt": item.updated_at,
     })
@@ -44,8 +45,26 @@ pub fn movement_payload(movement: &StockMovement) -> serde_json::Value {
         "unitCostCents": movement.unit_cost_cents,
         "vendor": movement.vendor,
         "expenseCategory": movement.expense_category,
+        "expenseId": movement.expense_id,
+        "pendingReceivingId": movement.pending_receiving_id,
         "createdAt": movement.created_at,
     })
+}
+
+pub fn normalize_alias(input: &str) -> String {
+    let lower = input.to_lowercase();
+    let mut out = String::new();
+    for c in lower.chars() {
+        if c.is_alphanumeric() {
+            out.push(c);
+        } else if c.is_whitespace() || c == '-' || c == '_' || c == '/' {
+            if !out.ends_with(' ') && !out.is_empty() {
+                out.push(' ');
+            }
+        }
+    }
+    // strip common pack sizes like "12x", "500g" handled by trimming tokens that are pure size?
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn now_iso(conn: &Connection) -> Result<String, String> {
@@ -108,6 +127,27 @@ pub fn upsert_inventory_item_conn(
         now
     });
 
+    // Preserve supplier_aliases when caller sends empty vec on update
+    let existing_aliases_json: Option<String> = conn
+        .query_row(
+            "SELECT supplier_aliases_json FROM inventory_items WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .flatten();
+    let supplier_aliases = if input.supplier_aliases.is_empty() && existing_aliases_json.is_some() {
+        serde_json::from_str::<Vec<crate::models::SupplierAlias>>(
+            &existing_aliases_json.unwrap_or_else(|| "[]".to_string()),
+        )
+        .unwrap_or_default()
+    } else {
+        input.supplier_aliases.clone()
+    };
+    let supplier_aliases_json =
+        serde_json::to_string(&supplier_aliases).unwrap_or_else(|_| "[]".to_string());
+
     let item = InventoryItem {
         id: id.clone(),
         sku: input.sku.clone().filter(|v| !v.trim().is_empty()),
@@ -123,6 +163,7 @@ pub fn upsert_inventory_item_conn(
         purchase_to_stock: input.purchase_to_stock,
         usage_unit: input.usage_unit.clone().filter(|x| !x.trim().is_empty()),
         supplier: input.supplier.clone().filter(|x| !x.trim().is_empty()),
+        supplier_aliases: supplier_aliases.clone(),
         created_at,
         updated_at: now,
     };
@@ -132,8 +173,8 @@ pub fn upsert_inventory_item_conn(
         "INSERT INTO inventory_items
            (id, sku, name, category_id, unit, quantity, min_threshold,
             active, unit_cost_cents, par_level, purchase_unit, purchase_to_stock,
-            usage_unit, supplier, updated_at, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+            usage_unit, supplier, supplier_aliases_json, updated_at, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
          ON CONFLICT(id) DO UPDATE SET
            sku = excluded.sku,
            name = excluded.name,
@@ -147,6 +188,7 @@ pub fn upsert_inventory_item_conn(
            purchase_to_stock = excluded.purchase_to_stock,
            usage_unit = excluded.usage_unit,
            supplier = excluded.supplier,
+           supplier_aliases_json = excluded.supplier_aliases_json,
            updated_at = excluded.updated_at",
         params![
             item.id,
@@ -163,6 +205,7 @@ pub fn upsert_inventory_item_conn(
             item.purchase_to_stock,
             item.usage_unit,
             item.supplier,
+            supplier_aliases_json,
             item.updated_at,
             item.created_at,
         ],
@@ -177,10 +220,16 @@ fn inventory_item_conn(conn: &Connection, id: &str) -> Result<InventoryItem, Str
     conn.query_row(
         "SELECT id, sku, name, category_id, unit, quantity, min_threshold,
                 active, unit_cost_cents, created_at, updated_at,
-                 par_level, purchase_unit, purchase_to_stock, usage_unit, supplier
+                 par_level, purchase_unit, purchase_to_stock, usage_unit, supplier,
+                 supplier_aliases_json
          FROM inventory_items WHERE id = ?1",
         params![id],
         |row| {
+            let aliases_json: Option<String> = row.get(16)?;
+            let supplier_aliases = aliases_json
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or_default();
             Ok(InventoryItem {
                 id: row.get(0)?,
                 sku: row.get(1)?,
@@ -196,6 +245,7 @@ fn inventory_item_conn(conn: &Connection, id: &str) -> Result<InventoryItem, Str
                 purchase_to_stock: row.get(13)?,
                 usage_unit: row.get(14)?,
                 supplier: row.get(15)?,
+                supplier_aliases,
                 created_at: row.get(9)?,
                 updated_at: row.get(10)?,
             })
@@ -208,17 +258,24 @@ pub fn list_inventory_conn(conn: &Connection, active_only: bool) -> Result<Vec<I
     let sql = if active_only {
         "SELECT id, sku, name, category_id, unit, quantity, min_threshold,
                 active, unit_cost_cents, created_at, updated_at,
-                 par_level, purchase_unit, purchase_to_stock, usage_unit, supplier
+                 par_level, purchase_unit, purchase_to_stock, usage_unit, supplier,
+                 supplier_aliases_json
          FROM inventory_items WHERE active = 1 ORDER BY name"
     } else {
         "SELECT id, sku, name, category_id, unit, quantity, min_threshold,
                 active, unit_cost_cents, created_at, updated_at,
-                 par_level, purchase_unit, purchase_to_stock, usage_unit, supplier
+                 par_level, purchase_unit, purchase_to_stock, usage_unit, supplier,
+                 supplier_aliases_json
          FROM inventory_items ORDER BY name"
     };
     let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map([], |row| {
+            let aliases_json: Option<String> = row.get(16)?;
+            let supplier_aliases = aliases_json
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or_default();
             Ok(InventoryItem {
                 id: row.get(0)?,
                 sku: row.get(1)?,
@@ -234,6 +291,7 @@ pub fn list_inventory_conn(conn: &Connection, active_only: bool) -> Result<Vec<I
                 purchase_to_stock: row.get(13)?,
                 usage_unit: row.get(14)?,
                 supplier: row.get(15)?,
+                supplier_aliases,
                 created_at: row.get(9)?,
                 updated_at: row.get(10)?,
             })
@@ -324,6 +382,8 @@ pub fn deduct_linked_stock_tx(
                         unit_cost_cents: cost,
                         vendor: None,
                         expense_category: None,
+                        expense_id: None,
+                        pending_receiving_id: None,
                         created_at: now_iso(tx)?,
                     };
                     enqueue_conn(&tx, "posStockMovements", &movement.id, &movement.id, &movement_payload(&movement))?;
@@ -391,6 +451,8 @@ pub fn deduct_linked_stock_tx(
             unit_cost_cents: cost,
             vendor: None,
             expense_category: None,
+            expense_id: None,
+            pending_receiving_id: None,
             created_at: now_iso(tx)?,
         };
         enqueue_conn(&tx, "posStockMovements", &movement.id, &movement.id, &movement_payload(&movement))?;
@@ -455,13 +517,15 @@ pub fn adjust_stock_conn(
         expense_category: expense_category
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty()),
+        expense_id: None,
+        pending_receiving_id: None,
         created_at: now_iso(&tx)?,
     };
     tx.execute(
         "INSERT INTO stock_movements
            (id, item_id, kind, quantity, unit, reason, note, staff_id,
-            unit_cost_cents, vendor, expense_category, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            unit_cost_cents, vendor, expense_category, expense_id, pending_receiving_id, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             movement.id,
             movement.item_id,
@@ -474,6 +538,8 @@ pub fn adjust_stock_conn(
             movement.unit_cost_cents,
             movement.vendor,
             movement.expense_category,
+            movement.expense_id,
+            movement.pending_receiving_id,
             movement.created_at,
         ],
     )
@@ -501,12 +567,12 @@ pub fn list_stock_movements_conn(
     let sql = match item_id {
         Some(_) => {
             "SELECT id, item_id, kind, quantity, unit, reason, note, staff_id,
-                    unit_cost_cents, vendor, expense_category, created_at
+                    unit_cost_cents, vendor, expense_category, expense_id, pending_receiving_id, created_at
              FROM stock_movements WHERE item_id = ?1 ORDER BY created_at DESC LIMIT ?2"
         }
         None => {
             "SELECT id, item_id, kind, quantity, unit, reason, note, staff_id,
-                    unit_cost_cents, vendor, expense_category, created_at
+                    unit_cost_cents, vendor, expense_category, expense_id, pending_receiving_id, created_at
              FROM stock_movements ORDER BY created_at DESC LIMIT ?1"
         }
     };
@@ -524,7 +590,9 @@ pub fn list_stock_movements_conn(
             unit_cost_cents: row.get(8)?,
             vendor: row.get(9)?,
             expense_category: row.get(10)?,
-            created_at: row.get(11)?,
+            expense_id: row.get(11)?,
+            pending_receiving_id: row.get(12)?,
+            created_at: row.get(13)?,
         })
     };
     let rows = match item_id {
@@ -716,6 +784,29 @@ fn sum_movement_value(
     Ok(value.round() as i64)
 }
 
+fn sum_unexpensed_purchases(
+    conn: &Connection,
+    start: Option<&str>,
+    end: Option<&str>,
+) -> Result<i64, String> {
+    let mut sql = String::from(
+        "SELECT COALESCE(SUM(quantity * unit_cost_cents), 0) FROM stock_movements WHERE kind = 'add' AND (expense_id IS NULL OR expense_id = '')",
+    );
+    let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+    if let Some(s) = start {
+        sql.push_str(" AND created_at >= ?");
+        args.push(Box::new(s.to_string()));
+    }
+    if let Some(e) = end {
+        sql.push_str(" AND created_at < ?");
+        args.push(Box::new(e.to_string()));
+    }
+    let value: f64 = conn
+        .query_row(&sql, rusqlite::params_from_iter(args.iter()), |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    Ok(value.round() as i64)
+}
+
 /// On-hand inventory value plus purchases and waste valued at movement cost,
 /// optionally bounded to a [start, end) ISO window. POS-only (asset view).
 pub fn valuation_conn(
@@ -812,8 +903,8 @@ pub fn create_inventory_count_conn(
             tx.execute(
                 "INSERT INTO stock_movements
                    (id, item_id, kind, quantity, unit, reason, note, staff_id,
-                    unit_cost_cents, vendor, expense_category, created_at)
-                 VALUES (?1, ?2, 'count-adjustment', ?3, ?4, 'Inventory count', NULL, ?5, ?6, NULL, NULL, ?7)",
+                    unit_cost_cents, vendor, expense_category, expense_id, pending_receiving_id, created_at)
+                 VALUES (?1, ?2, 'count-adjustment', ?3, ?4, 'Inventory count', NULL, ?5, ?6, NULL, NULL, NULL, NULL, ?7)",
                 params![
                     movement_id,
                     entry.item_id,
@@ -837,6 +928,8 @@ pub fn create_inventory_count_conn(
                 unit_cost_cents: cost,
                 vendor: None,
                 expense_category: None,
+                expense_id: None,
+                pending_receiving_id: None,
                 created_at: now_iso(&tx)?,
             };
             enqueue_conn(&tx, "posStockMovements", &movement.id, &movement.id, &movement_payload(&movement))?;
@@ -845,7 +938,9 @@ pub fn create_inventory_count_conn(
         }
     }
 
-    let valuation = valuation_conn(&tx, Some(&input.period_start), Some(&input.period_end))?;
+    // COGS resolution: purchases linked to an expense (agent flow) are excluded — they already hit P&L as invoice expenses.
+    let purchases_unexpensed = sum_unexpensed_purchases(&tx, Some(&input.period_start), Some(&input.period_end))?;
+    let waste_value = sum_movement_value(&tx, "waste", Some(&input.period_start), Some(&input.period_end))?;
     let opening: i64 = tx
         .query_row(
             "SELECT closing_value_cents FROM inventory_counts
@@ -856,7 +951,7 @@ pub fn create_inventory_count_conn(
         .optional()
         .map_err(|e| e.to_string())?
         .unwrap_or(0);
-    let cogs = opening + valuation.purchases_value_cents - closing - valuation.waste_value_cents;
+    let cogs = opening + purchases_unexpensed - closing - waste_value;
 
     let id = format!("cnt-{}", uuid::Uuid::new_v4());
     let counted_json = serde_json::to_string(&counted).map_err(|e| e.to_string())?;
@@ -872,8 +967,8 @@ pub fn create_inventory_count_conn(
             input.period_start,
             input.period_end,
             opening,
-            valuation.purchases_value_cents,
-            valuation.waste_value_cents,
+            purchases_unexpensed,
+            waste_value,
             closing,
             cogs,
             counted_json,
@@ -889,8 +984,8 @@ pub fn create_inventory_count_conn(
         period_start: input.period_start.clone(),
         period_end: input.period_end.clone(),
         opening_value_cents: opening,
-        purchases_value_cents: valuation.purchases_value_cents,
-        waste_value_cents: valuation.waste_value_cents,
+        purchases_value_cents: purchases_unexpensed,
+        waste_value_cents: waste_value,
         closing_value_cents: closing,
         cogs_cents: cogs,
         counted,
@@ -1047,6 +1142,7 @@ mod tests {
             purchase_to_stock: Some(24.0),
             usage_unit: Some("g".into()),
             supplier: Some("Sysco".into()),
+            supplier_aliases: vec![],
             created_at: 0,
             updated_at: 0,
         }

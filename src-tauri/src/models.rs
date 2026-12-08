@@ -235,6 +235,16 @@ pub struct Category {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SupplierAlias {
+    pub product_name: String,
+    #[serde(default)]
+    pub sku: Option<String>,
+    #[serde(default)]
+    pub normalized: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct InventoryItem {
     pub id: String,
     #[serde(default)]
@@ -261,6 +271,8 @@ pub struct InventoryItem {
     pub usage_unit: Option<String>,
     #[serde(default)]
     pub supplier: Option<String>,
+    #[serde(default)]
+    pub supplier_aliases: Vec<SupplierAlias>,
     #[serde(default)]
     pub created_at: i64,
     #[serde(default)]
@@ -300,6 +312,10 @@ pub struct StockMovement {
     pub vendor: Option<String>,
     #[serde(default)]
     pub expense_category: Option<String>,
+    #[serde(default)]
+    pub expense_id: Option<String>,
+    #[serde(default)]
+    pub pending_receiving_id: Option<String>,
     pub created_at: String,
 }
 
@@ -351,6 +367,61 @@ pub struct ReservationRecord {
     pub created_at: String,
     #[serde(default)]
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingReceivingLine {
+    pub receipt_description: String,
+    #[serde(default)]
+    pub sku: Option<String>,
+    #[serde(default)]
+    pub stock_item_id: Option<String>,
+    #[serde(default)]
+    pub match_flag: String, // matched | unmatched | ambiguous
+    pub receipt_qty: f64,
+    pub receipt_unit: String,
+    pub converted_qty: f64,
+    pub unit_cost_cents: i64,
+    pub line_total_cents: i64,
+    #[serde(default)]
+    pub line_tax_cents: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingReceiving {
+    pub id: String,
+    pub company_id: String,
+    pub location_id: String,
+    pub supplier_name: String,
+    #[serde(default)]
+    pub custom_vendor_id: Option<String>,
+    #[serde(default)]
+    pub invoice_number: Option<String>,
+    #[serde(default)]
+    pub invoice_date: Option<String>,
+    pub status: String, // pending | confirmed | rejected
+    pub lines: Vec<PendingReceivingLine>,
+    pub subtotal_cents: i64,
+    pub tax_cents: i64,
+    pub grand_total_cents: i64,
+    pub fingerprint: String,
+    #[serde(default)]
+    pub submitted_by_key_id: Option<String>,
+    #[serde(default)]
+    pub submitted_by_key_name: Option<String>,
+    pub submitted_at: i64,
+    #[serde(default)]
+    pub confirmed_by: Option<String>,
+    #[serde(default)]
+    pub confirmed_at: Option<i64>,
+    #[serde(default)]
+    pub expense_id: Option<String>,
+    #[serde(default)]
+    pub movement_ids: Vec<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
 }
 
 fn default_tab_type() -> String {

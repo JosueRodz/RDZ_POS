@@ -6,6 +6,7 @@ pub mod inventory;
 pub mod invoice_links;
 pub mod kv;
 pub mod outbox;
+pub mod pending_receivings;
 pub mod printing;
 pub mod recipes;
 pub mod reservations;
