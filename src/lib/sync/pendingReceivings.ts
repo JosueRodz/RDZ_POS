@@ -1,5 +1,7 @@
 import { collection, getDocs } from "firebase/firestore";
 import { getDb } from "@/lib/firebase/profile";
+import { getFirebaseApp } from "@/lib/firebase/config";
+import { getAuth } from "firebase/auth";
 import { companyCollection } from "@/lib/firebase/paths";
 import { pos } from "@/lib/tauri";
 import type { PendingReceiving } from "@/lib/types";
@@ -8,8 +10,15 @@ const PENDING_COLLECTION = "posPendingReceivings";
 
 export async function syncPendingReceivings(companyId: string): Promise<number> {
   const db = getDb();
-  if (!db) return 0;
+  const app = getFirebaseApp();
+  const authUser = app ? getAuth(app).currentUser : null;
+  console.log("[pending sync] companyId=", companyId, "db=", !!db, "authUid=", authUser?.uid ?? "none", "projectId=", app?.options.projectId);
+  if (!db) {
+    console.warn("[pending sync] no Firestore DB — connector not configured or offline");
+    return 0;
+  }
   try {
+    console.log("[pending sync] querying", companyCollection(companyId, PENDING_COLLECTION));
     const snap = await getDocs(collection(db, companyCollection(companyId, PENDING_COLLECTION)));
     let count = 0;
     for (const doc of snap.docs) {
@@ -42,8 +51,10 @@ export async function syncPendingReceivings(companyId: string): Promise<number> 
       await pos.upsertPendingReceiving(pr);
       count++;
     }
+    console.log(`[pending sync] found ${snap.size} docs, upserted ${count}`);
     return count;
-  } catch {
-    return 0;
+  } catch (e) {
+    console.error("[pending sync] getDocs failed", e);
+    throw e;
   }
 }
