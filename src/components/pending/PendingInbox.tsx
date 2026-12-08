@@ -8,7 +8,7 @@ import { ManagerPinPrompt } from "@/components/ManagerPinPrompt";
 import { useI18n } from "@/lib/i18n";
 import { pos } from "@/lib/tauri";
 import { useSession } from "@/store/session";
-import { syncPendingReceivings } from "@/lib/sync/pendingReceivings";
+import { pushPendingReceivingUpdate, syncPendingReceivings } from "@/lib/sync/pendingReceivings";
 import type { InventoryItem, PendingReceiving, PendingReceivingLine } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 
@@ -141,17 +141,19 @@ export function PendingInbox() {
       }
     }
     try {
-      await pos.confirmPendingReceiving({
+      const updated = await pos.confirmPendingReceiving({
         id: pr.id,
         confirmedBy,
         lines,
         conversionCorrections: corrections.length ? corrections : undefined,
         expenseCategory: expenseCategory[pr.id] ?? "Inventory purchases",
       });
+      // push confirmed status to Firestore so next sync doesn't clobber it
+      await pushPendingReceivingUpdate(updated);
       toast.success(t("pending.confirmed" as never) ?? "Receiving confirmed");
       setPinFor(null);
       setOverrideDup((p) => ({ ...p, [pr.id]: false }));
-      await load();
+      await load(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }
@@ -223,10 +225,11 @@ export function PendingInbox() {
   const onReject = async (pr: PendingReceiving) => {
     const rejectedBy = session?.staffId ?? session?.staffName ?? "unknown";
     try {
-      await pos.rejectPendingReceiving(pr.id, rejectedBy);
+      const updated = await pos.rejectPendingReceiving(pr.id, rejectedBy);
+      await pushPendingReceivingUpdate(updated);
       toast.success(t("pending.rejected" as never) ?? "Rejected");
       setPinFor(null);
-      await load();
+      await load(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }

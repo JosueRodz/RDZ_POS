@@ -1,4 +1,4 @@
-import { collection, getDocs } from "firebase/firestore";
+import { collection, doc, getDocs, setDoc } from "firebase/firestore";
 import { getDb } from "@/lib/firebase/profile";
 import { getFirebaseApp } from "@/lib/firebase/config";
 import { getAuth } from "firebase/auth";
@@ -56,5 +56,24 @@ export async function syncPendingReceivings(companyId: string): Promise<number> 
   } catch (e) {
     console.error("[pending sync] getDocs failed", e);
     throw e;
+  }
+}
+
+export async function pushPendingReceivingUpdate(pr: PendingReceiving): Promise<void> {
+  const db = getDb();
+  if (!db) return;
+  try {
+    await setDoc(doc(db, companyCollection(pr.companyId, PENDING_COLLECTION), pr.id), {
+      status: pr.status,
+      confirmedBy: pr.confirmedBy ?? null,
+      confirmedAt: pr.confirmedAt ?? null,
+      expenseId: pr.expenseId ?? null,
+      movementIds: pr.movementIds ?? [],
+      updatedAt: pr.updatedAt,
+      lines: pr.lines,
+    } as Record<string, unknown>, { merge: true });
+    console.log("[pending sync] pushed", pr.id, pr.status);
+  } catch (e) {
+    console.warn("[pending sync] push failed", e);
   }
 }

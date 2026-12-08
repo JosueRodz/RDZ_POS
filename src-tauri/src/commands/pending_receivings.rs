@@ -53,6 +53,15 @@ fn pending_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PendingReceivin
 const PENDING_COLS: &str = "id, company_id, location_id, supplier_name, custom_vendor_id, invoice_number, invoice_date, lines_json, status, subtotal_cents, tax_cents, grand_total_cents, fingerprint, submitted_by_key_id, submitted_by_key_name, submitted_at, movement_ids_json, confirmed_by, confirmed_at, expense_id, created_at, updated_at";
 
 pub fn upsert_pending_receiving_conn(conn: &Connection, pr: &PendingReceiving) -> Result<PendingReceiving, String> {
+    // Don't let a stale remote pending overwrite a locally confirmed/rejected that is newer
+    if let Some(existing) = get_pending_receiving_conn(conn, &pr.id)? {
+        if existing.status != "pending" && pr.status == "pending" && existing.updated_at > pr.updated_at {
+            return Ok(existing);
+        }
+        if existing.status == "confirmed" && pr.status == "pending" {
+            return Ok(existing);
+        }
+    }
     let lines_json = serde_json::to_string(&pr.lines).map_err(|e| e.to_string())?;
     let movement_ids_json = serde_json::to_string(&pr.movement_ids).map_err(|e| e.to_string())?;
     conn.execute(
