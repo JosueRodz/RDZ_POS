@@ -1,4 +1,10 @@
 // RDZ POS — production Firestore rules (MERGE SNIPPET, not a full file)
+// *** MERGED into the Easy2Bill repo (firestore.rules) on 2026-12-08. ***
+// That file is now the single source of truth for production rules.
+// Do NOT deploy THIS file to production (it lacks users/agentTokens/companies
+// rules and would break signup + MCP auth). Deploy only from the Easy2Bill
+// repo:  firebase deploy --only firestore:rules --project easybill-6cb8a
+// HOW TO USE: add the `pos*` / `invoices` / company-root matches below INSIDE
 //
 // HOW TO USE: add the `pos*` / `invoices` / company-root matches below INSIDE
 // the existing `match /databases/{database}/documents { ... }` block of the
