@@ -194,6 +194,7 @@ export const pos = {
     confirmedBy: string;
     lines: PendingReceivingLine[];
     conversionCorrections?: [string, number][];
+    expenseCategory?: string | null;
   }) => invoke<PendingReceiving>("confirm_pending_receiving", input),
   rejectPendingReceiving: (id: string, rejectedBy: string) =>
     invoke<PendingReceiving>("reject_pending_receiving", { id, rejectedBy }),

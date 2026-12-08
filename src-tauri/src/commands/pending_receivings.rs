@@ -173,6 +173,7 @@ pub fn confirm_pending_receiving_conn(
     edited_lines: Vec<PendingReceivingLine>,
     // caller provides updated conversions for items that were corrected (item_id -> new purchase_to_stock)
     conversion_corrections: Vec<(String, f64)>,
+    expense_category: Option<String>,
 ) -> Result<PendingReceiving, String> {
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let mut pr = get_pending_receiving_conn(&tx, id)?.ok_or_else(|| "pending receiving not found".to_string())?;
@@ -355,6 +356,9 @@ pub fn confirm_pending_receiving_conn(
 
     // Create expense in outbox (Easy2Bill expense) — pre-tax subtotal as amount
     let expense_id = format!("exp-{}", uuid::Uuid::new_v4());
+    let category = expense_category
+        .filter(|c| !c.trim().is_empty())
+        .unwrap_or_else(|| "Inventory purchases".to_string());
     let expense_payload = json!({
         "id": expense_id,
         "companyId": pr.company_id,
@@ -366,7 +370,7 @@ pub fn confirm_pending_receiving_conn(
         "totalAmount": pr.grand_total_cents as f64 / 100.0,
         "invoiceNumber": pr.invoice_number,
         "invoiceDate": pr.invoice_date,
-        "category": "Inventory purchases",
+        "category": category,
         "pendingReceivingId": pr.id,
         "locationId": pr.location_id,
         "createdAt": tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?,
@@ -445,9 +449,10 @@ pub fn confirm_pending_receiving(
     confirmedBy: String,
     lines: Vec<PendingReceivingLine>,
     conversionCorrections: Option<Vec<(String, f64)>>,
+    expenseCategory: Option<String>,
 ) -> Result<PendingReceiving, String> {
     let conn = crate::commands::lock_conn(&state)?;
-    confirm_pending_receiving_conn(&conn, &id, &confirmedBy, lines, conversionCorrections.unwrap_or_default())
+    confirm_pending_receiving_conn(&conn, &id, &confirmedBy, lines, conversionCorrections.unwrap_or_default(), expenseCategory)
 }
 
 #[tauri::command]

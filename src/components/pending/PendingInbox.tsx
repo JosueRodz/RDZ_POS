@@ -25,11 +25,29 @@ export function PendingInbox() {
   const [dupWarnings, setDupWarnings] = useState<Record<string, boolean>>({});
   const [pinFor, setPinFor] = useState<{ id: string; action: "confirm" | "reject" | "reverse" } | null>(null);
   const [overrideDup, setOverrideDup] = useState<Record<string, boolean>>({});
+  const [expenseCategory, setExpenseCategory] = useState<Record<string, string>>({});
 
-  const load = async () => {
+  const handleSync = async () => {
+    if (!session?.companyId) {
+      toast.error("No company");
+      return;
+    }
     setLoading(true);
     try {
-      if (session?.companyId) {
+      const n = await syncPendingReceivings(session.companyId);
+      toast.success(n > 0 ? `Synced ${n} receivings` : "Inbox up to date");
+      await load(false);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const load = async (withSync = true) => {
+    setLoading(true);
+    try {
+      if (withSync && session?.companyId) {
         await syncPendingReceivings(session.companyId);
       }
       const [list, inv] = await Promise.all([
@@ -54,7 +72,7 @@ export function PendingInbox() {
   };
 
   useEffect(() => {
-    void load();
+    void load(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
@@ -62,6 +80,7 @@ export function PendingInbox() {
 
   const startEdit = (pr: PendingReceiving) => {
     setEditLines((prev) => ({ ...prev, [pr.id]: pr.lines.map((l) => ({ ...l })) }));
+    setExpenseCategory((prev) => ({ ...prev, [pr.id]: prev[pr.id] ?? "Inventory purchases" }));
     setExpanded(pr.id);
   };
 
@@ -121,6 +140,7 @@ export function PendingInbox() {
         confirmedBy,
         lines,
         conversionCorrections: corrections.length ? corrections : undefined,
+        expenseCategory: expenseCategory[pr.id] ?? "Inventory purchases",
       });
       toast.success(t("pending.confirmed" as never) ?? "Receiving confirmed");
       setPinFor(null);
@@ -163,13 +183,18 @@ export function PendingInbox() {
         <div className="flex gap-2">
           {(["pending", "confirmed", "rejected"] as Tab[]).map((tab) => (
             <Button key={tab} variant={active === tab ? "default" : "outline"} size="sm" onClick={() => setActive(tab)}>
-              {tab} {active === tab ? `(${items.length})` : ""}
+              {t(`pending.${tab}` as never)} {active === tab ? `(${items.length})` : ""}
             </Button>
           ))}
         </div>
-        <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} /> {t("catalog.refresh" as never) ?? "Refresh"}
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => void handleSync()} disabled={loading}>
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} /> {t("pending.sync" as never)}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void load(false)} disabled={loading}>
+            {t("pending.refresh" as never)}
+          </Button>
+        </div>
       </div>
 
       {items.length === 0 ? (
@@ -265,6 +290,22 @@ export function PendingInbox() {
                     </table>
                   </div>
                 ) : null}
+
+                {isExpanded && pr.status === "pending" && (
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="text-gray-500">{t("pending.expenseCategory" as never)}:</span>
+                    <select
+                      className="border rounded px-2 py-1"
+                      value={expenseCategory[pr.id] ?? "Inventory purchases"}
+                      onChange={(e) => setExpenseCategory((prev) => ({ ...prev, [pr.id]: e.target.value }))}
+                    >
+                      <option value="Inventory purchases">Inventory purchases</option>
+                      <option value="Cost of Goods Sold">Cost of Goods Sold</option>
+                      <option value="Supplies">Supplies</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                )}
 
                 <div className="flex items-center gap-2">
                   {pr.status === "pending" && !isExpanded && (
