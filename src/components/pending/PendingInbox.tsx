@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, PackageCheck, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, PackageCheck, Plus, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { ManagerPinPrompt } from "@/components/ManagerPinPrompt";
 import { useI18n } from "@/lib/i18n";
 import { pos } from "@/lib/tauri";
@@ -26,6 +28,10 @@ export function PendingInbox() {
   const [pinFor, setPinFor] = useState<{ id: string; action: "confirm" | "reject" | "reverse" } | null>(null);
   const [overrideDup, setOverrideDup] = useState<Record<string, boolean>>({});
   const [expenseCategory, setExpenseCategory] = useState<Record<string, string>>({});
+  const [newItemFor, setNewItemFor] = useState<{ prId: string; idx: number } | null>(null);
+  const [newItemName, setNewItemName] = useState("");
+  const [newItemUnit, setNewItemUnit] = useState("pcs");
+  const [creatingItem, setCreatingItem] = useState(false);
 
   const handleSync = async () => {
     if (!session?.companyId) {
@@ -163,6 +169,57 @@ export function PendingInbox() {
     }
   };
 
+  const openCreateItem = (pr: PendingReceiving, idx: number) => {
+    const line = (editLines[pr.id] ?? pr.lines)[idx];
+    setNewItemName(line?.receiptDescription ?? "");
+    // map receiptUnit to valid InventoryUnit, fallback to pcs
+    const validUnits = ["pcs", "kg", "g", "L", "mL", "box"] as const;
+    const u = (line?.receiptUnit ?? "pcs").toLowerCase();
+    setNewItemUnit((validUnits as readonly string[]).includes(u) ? u : "pcs");
+    setNewItemFor({ prId: pr.id, idx });
+  };
+
+  const createNewItem = async () => {
+    if (!newItemFor) return;
+    const name = newItemName.trim();
+    if (!name) {
+      toast.error("Name required");
+      return;
+    }
+    setCreatingItem(true);
+    try {
+      const created = await pos.upsertInventoryItem({
+        id: "",
+        sku: null,
+        name,
+        categoryId: null,
+        unit: newItemUnit as InventoryItem["unit"],
+        quantity: 0,
+        minThreshold: 0,
+        active: true,
+        unitCostCents: 0,
+        parLevel: 0,
+        purchaseUnit: null,
+        purchaseToStock: null,
+        usageUnit: null,
+        supplier: null,
+        supplierAliases: [],
+        createdAt: 0,
+        updatedAt: 0,
+      });
+      // refresh inventory and assign
+      const inv = await pos.listInventory(false);
+      setInventory(inv);
+      updateLine(newItemFor.prId, newItemFor.idx, { stockItemId: created.id, matchFlag: "matched" } as Partial<PendingReceivingLine>);
+      toast.success(`Created ${created.name}`);
+      setNewItemFor(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCreatingItem(false);
+    }
+  };
+
   const onReject = async (pr: PendingReceiving) => {
     const rejectedBy = session?.staffId ?? session?.staffName ?? "unknown";
     try {
@@ -274,12 +331,19 @@ export function PendingInbox() {
                             </td>
                             <td className="p-1">
                               {pr.status === "pending" ? (
-                                <select className="border rounded px-1 py-0.5 max-w-[160px]" value={l.stockItemId ?? ""} onChange={(e) => updateLine(pr.id, idx, { stockItemId: e.target.value || null, matchFlag: e.target.value ? "matched" : "unmatched" } as Partial<PendingReceivingLine>)}>
-                                  <option value="">— unmatched —</option>
-                                  {inventory.map((it) => (
-                                    <option key={it.id} value={it.id}>{it.name} ({it.unit})</option>
-                                  ))}
-                                </select>
+                                <div className="flex items-center gap-1">
+                                  <select className="border rounded px-1 py-0.5 max-w-[140px]" value={l.stockItemId ?? ""} onChange={(e) => updateLine(pr.id, idx, { stockItemId: e.target.value || null, matchFlag: e.target.value ? "matched" : "unmatched" } as Partial<PendingReceivingLine>)}>
+                                    <option value="">— unmatched —</option>
+                                    {inventory.map((it) => (
+                                      <option key={it.id} value={it.id}>{it.name} ({it.unit})</option>
+                                    ))}
+                                  </select>
+                                  {!l.stockItemId && (
+                                    <Button size="sm" variant="ghost" className="h-6 px-1 text-[10px]" onClick={() => openCreateItem(pr, idx)}>
+                                      <Plus className="w-3 h-3" /> New
+                                    </Button>
+                                  )}
+                                </div>
                               ) : (
                                 (l.stockItemId ? invById[l.stockItemId]?.name ?? l.stockItemId : "—")
                               )}
@@ -354,6 +418,36 @@ export function PendingInbox() {
           })}
         </div>
       )}
+
+      {/* Global new stock item dialog */}
+      <Dialog open={!!newItemFor} onOpenChange={(o) => !o && setNewItemFor(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Create stock item</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <label className="text-xs text-gray-500">Name</label>
+              <Input value={newItemName} onChange={(e) => setNewItemName(e.target.value)} placeholder="Tomatoes" />
+            </div>
+            <div>
+              <label className="text-xs text-gray-500">Unit</label>
+              <select className="w-full border rounded px-2 py-1.5 text-sm bg-white" value={newItemUnit} onChange={(e) => setNewItemUnit(e.target.value)}>
+                <option value="pcs">pcs</option>
+                <option value="kg">kg</option>
+                <option value="g">g</option>
+                <option value="L">L</option>
+                <option value="mL">mL</option>
+                <option value="box">box</option>
+              </select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setNewItemFor(null)}>Cancel</Button>
+            <Button onClick={() => void createNewItem()} disabled={creatingItem || !newItemName.trim()}>{creatingItem ? "..." : "Create & assign"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
