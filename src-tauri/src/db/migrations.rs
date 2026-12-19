@@ -324,7 +324,13 @@ CREATE INDEX IF NOT EXISTS idx_stock_movements_expense ON stock_movements(expens
 CREATE INDEX IF NOT EXISTS idx_stock_movements_pending ON stock_movements(pending_receiving_id);
 "#;
 
-const MIGRATIONS: &[&str] = &[V1_SCHEMA, V2_SCHEMA, V3_SCHEMA, V4_SCHEMA, V5_SCHEMA, V6_SCHEMA, V7_SCHEMA, V8_SCHEMA, V9_SCHEMA];
+const V10_SCHEMA: &str = r#"
+ALTER TABLE sales ADD COLUMN order_discount_json TEXT;
+ALTER TABLE sale_items ADD COLUMN discount_json TEXT;
+ALTER TABLE tabs ADD COLUMN order_discount_json TEXT;
+"#;
+
+const MIGRATIONS: &[&str] = &[V1_SCHEMA, V2_SCHEMA, V3_SCHEMA, V4_SCHEMA, V5_SCHEMA, V6_SCHEMA, V7_SCHEMA, V8_SCHEMA, V9_SCHEMA, V10_SCHEMA];
 
 pub fn run_migrations(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn
@@ -373,7 +379,7 @@ mod tests {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
     }
 
     #[test]

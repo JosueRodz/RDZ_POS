@@ -12,6 +12,37 @@ pub struct CartLineModifier {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LineDiscount {
+    pub kind: String,
+    #[serde(default)]
+    pub percent: Option<f64>,
+    #[serde(default)]
+    pub fixed_cents: Option<i64>,
+    pub amount_cents: i64,
+    pub reason_text: String,
+    pub applied_by: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderDiscount {
+    pub kind: String,
+    #[serde(default)]
+    pub percent: Option<f64>,
+    #[serde(default)]
+    pub fixed_cents: Option<i64>,
+    pub amount_cents: i64,
+    pub source: String,
+    pub code: String,
+    #[serde(default)]
+    pub promo_id: Option<String>,
+    pub applied_by: String,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CartLine {
     pub id: String,
     pub catalog_item_id: String,
@@ -27,6 +58,8 @@ pub struct CartLine {
     /// synced to Firestore).
     #[serde(default)]
     pub fired: bool,
+    #[serde(default)]
+    pub discount: Option<LineDiscount>,
 }
 
 impl CartLine {
@@ -62,6 +95,8 @@ pub struct SaleRecord {
     #[serde(default)]
     pub tab_id: Option<String>,
     pub created_at: String,
+    #[serde(default)]
+    pub order_discount: Option<OrderDiscount>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,6 +136,8 @@ pub struct TabRecord {
     pub status: String,
     #[serde(default)]
     pub lines: Vec<CartLine>,
+    #[serde(default)]
+    pub order_discount: Option<OrderDiscount>,
     #[serde(default)]
     pub sale_id: Option<String>,
     pub company_id: String,

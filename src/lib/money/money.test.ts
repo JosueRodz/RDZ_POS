@@ -85,4 +85,68 @@ describe("money", () => {
   it("converts cents to decimal", () => {
     expect(centsToDecimal(2530)).toBe(25.3);
   });
+
+  it("line percent discount is pre-tax and capped at 50%", () => {
+    const lines = [
+      line({
+        unitPriceCents: 1000,
+        discount: { kind: "percent", percent: 80, amountCents: 0, reasonText: "remake", appliedBy: "mgr1" },
+      }),
+    ];
+    const t = saleTotals(lines, DEFAULT_IVU_RATES, 0);
+    expect(t.grossSubtotalCents).toBe(1000);
+    expect(t.lineDiscountCents).toBe(500);
+    expect(t.subtotalCents).toBe(500);
+    expect(t.taxCents).toBe(58); // 500 * 11.5% = 57.5 -> 53 + 5
+  });
+
+  it("line fixed discount is capped at 50% of the line", () => {
+    const lines = [
+      line({
+        unitPriceCents: 1000,
+        discount: { kind: "fixed", fixedCents: 900, amountCents: 0, reasonText: "coupon", appliedBy: "mgr1" },
+      }),
+    ];
+    expect(saleTotals(lines, DEFAULT_IVU_RATES, 0).lineDiscountCents).toBe(500);
+  });
+
+  it("order percent discount allocates tax proportionally across taxable share", () => {
+    const lines = [
+      line({ unitPriceCents: 1000, taxable: true }),
+      line({ id: "l2", unitPriceCents: 1000, taxable: false }),
+    ];
+    const t = saleTotals(lines, DEFAULT_IVU_RATES, 0, {
+      kind: "percent",
+      percent: 10,
+      amountCents: 0,
+      source: "promo",
+      code: "VERANO10",
+      appliedBy: "cash1",
+    });
+    expect(t.grossSubtotalCents).toBe(2000);
+    expect(t.orderDiscountCents).toBe(200);
+    expect(t.subtotalCents).toBe(1800);
+    // taxable base = 1000 * 1800/2000 = 900 -> tax 95 + 9 = 104
+    expect(t.taxCents).toBe(104);
+    expect(t.totalCents).toBe(1904);
+  });
+
+  it("order and line discounts are mutually exclusive (line wins)", () => {
+    const lines = [
+      line({
+        unitPriceCents: 1000,
+        discount: { kind: "percent", percent: 10, amountCents: 0, reasonText: "x", appliedBy: "mgr1" },
+      }),
+    ];
+    const t = saleTotals(lines, DEFAULT_IVU_RATES, 0, {
+      kind: "percent",
+      percent: 50,
+      amountCents: 0,
+      source: "manual",
+      code: "comp",
+      appliedBy: "mgr1",
+    });
+    expect(t.orderDiscountCents).toBe(0);
+    expect(t.discountCents).toBe(100);
+  });
 });

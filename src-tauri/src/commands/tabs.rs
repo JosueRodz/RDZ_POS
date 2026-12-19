@@ -36,6 +36,10 @@ pub fn tab_payload(tab: &TabRecord) -> serde_json::Value {
         "guestCount": tab.guest_count,
         "status": tab.status,
         "lines": tab.lines.iter().map(line_payload).collect::<Vec<_>>(),
+        "orderDiscount": match &tab.order_discount {
+            Some(d) => crate::commands::sales::order_discount_payload(d, crate::commands::sales::discount_amount_cents(lines_total, &d.kind, d.percent, d.fixed_cents)),
+            None => serde_json::Value::Null,
+        },
         "linesTotal": cents_to_decimal(lines_total),
         "saleId": tab.sale_id,
         "openedAt": tab.opened_at,
@@ -56,12 +60,18 @@ pub fn upsert_tab_conn(conn: &Connection, tab: &TabRecord) -> Result<(), String>
 
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let lines_json = serde_json::to_string(&tab.lines).map_err(|e| e.to_string())?;
+    let order_discount_json: Option<String> = tab
+        .order_discount
+        .as_ref()
+        .map(|d| serde_json::to_string(d))
+        .transpose()
+        .map_err(|e| e.to_string())?;
     tx.execute(
         "INSERT INTO tabs
            (id, label, customer_name, table_number, tab_type, guest_name, guest_count,
             status, lines_json, sale_id,
-            company_id, user_id, staff_id, terminal_id, location_id, opened_at, closed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+            company_id, user_id, staff_id, terminal_id, location_id, opened_at, closed_at, order_discount_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
          ON CONFLICT(id) DO UPDATE SET
            label = excluded.label,
            customer_name = excluded.customer_name,
@@ -71,6 +81,7 @@ pub fn upsert_tab_conn(conn: &Connection, tab: &TabRecord) -> Result<(), String>
            guest_count = excluded.guest_count,
            status = excluded.status,
            lines_json = excluded.lines_json,
+           order_discount_json = excluded.order_discount_json,
            sale_id = excluded.sale_id,
            closed_at = excluded.closed_at",
         params![
@@ -91,6 +102,7 @@ pub fn upsert_tab_conn(conn: &Connection, tab: &TabRecord) -> Result<(), String>
             tab.location_id,
             tab.opened_at,
             tab.closed_at,
+            order_discount_json,
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -100,6 +112,7 @@ pub fn upsert_tab_conn(conn: &Connection, tab: &TabRecord) -> Result<(), String>
 
 fn tab_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TabRecord> {
     let lines_json: String = row.get(8)?;
+    let order_discount_json: Option<String> = row.get(17)?;
     Ok(TabRecord {
         id: row.get(0)?,
         label: row.get(1)?,
@@ -110,6 +123,9 @@ fn tab_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TabRecord> {
         guest_count: row.get(6)?,
         status: row.get(7)?,
         lines: serde_json::from_str(&lines_json).unwrap_or_default(),
+        order_discount: order_discount_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok()),
         sale_id: row.get(9)?,
         company_id: row.get(10)?,
         user_id: row.get(11)?,
@@ -123,7 +139,7 @@ fn tab_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TabRecord> {
 
 const TAB_COLUMNS: &str = "id, label, customer_name, table_number, tab_type, guest_name,
      guest_count, status, lines_json, sale_id,
-     company_id, user_id, staff_id, terminal_id, location_id, opened_at, closed_at";
+     company_id, user_id, staff_id, terminal_id, location_id, opened_at, closed_at, order_discount_json";
 
 pub fn list_tabs_conn(conn: &Connection, status: Option<&str>) -> Result<Vec<TabRecord>, String> {
     let sql = match status {
@@ -295,7 +311,7 @@ mod tests {
                 quantity: 1,
                 taxable: true,
                 modifiers: vec![],
-                note: None, fired: false,
+                note: None, fired: false, discount: None,
             }],
             sale_id: None,
             company_id: "comp-1".into(),
@@ -305,6 +321,7 @@ mod tests {
             location_id: "loc-1".into(),
             opened_at: "2026-10-30T18:00:00.000Z".into(),
             closed_at: None,
+            order_discount: None,
         }
     }
 

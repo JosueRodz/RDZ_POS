@@ -139,12 +139,18 @@ pub fn export_snapshot_conn(conn: &Connection) -> Result<String, String> {
 fn insert_sale(conn: &Connection, sale: &SaleRecord) -> Result<(), String> {
     let tax_cents: i64 = sale.taxes.iter().map(|t| t.amount_cents).sum();
     let taxes_json = serde_json::to_string(&sale.taxes).map_err(|e| e.to_string())?;
+    let order_discount_json: Option<String> = sale
+        .order_discount
+        .as_ref()
+        .map(|d| serde_json::to_string(d))
+        .transpose()
+        .map_err(|e| e.to_string())?;
     conn.execute(
         "INSERT INTO sales
            (id, idempotency_key, company_id, user_id, staff_id, terminal_id, location_id,
             subtotal_cents, tax_cents, tip_cents, total_cents, payment_type, tab_id,
-            taxes_json, created_at, synced)
-         VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0)",
+            taxes_json, created_at, synced, order_discount_json)
+         VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0, ?15)",
         params![
             sale.id,
             sale.company_id,
@@ -160,6 +166,7 @@ fn insert_sale(conn: &Connection, sale: &SaleRecord) -> Result<(), String> {
             sale.tab_id,
             taxes_json,
             sale.created_at,
+            order_discount_json,
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -171,11 +178,17 @@ fn insert_sale(conn: &Connection, sale: &SaleRecord) -> Result<(), String> {
 
 fn insert_sale_item(conn: &Connection, sale_id: &str, line: &CartLine) -> Result<(), String> {
     let modifiers_json = serde_json::to_string(&line.modifiers).map_err(|e| e.to_string())?;
+    let discount_json: Option<String> = line
+        .discount
+        .as_ref()
+        .map(|d| serde_json::to_string(d))
+        .transpose()
+        .map_err(|e| e.to_string())?;
     conn.execute(
         "INSERT INTO sale_items
            (id, sale_id, catalog_item_id, name, unit_price_cents, quantity, taxable,
-            modifiers_json, note)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            modifiers_json, note, discount_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             line.id,
             sale_id,
@@ -186,6 +199,7 @@ fn insert_sale_item(conn: &Connection, sale_id: &str, line: &CartLine) -> Result
             line.taxable as i64,
             modifiers_json,
             line.note,
+            discount_json,
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -581,7 +595,7 @@ mod tests {
                     quantity: 1,
                     taxable: true,
                     modifiers: vec![],
-                    note: None, fired: false,
+                    note: None, fired: false, discount: None,
                 }],
                 sale_id: None,
                 company_id: "comp".into(),
@@ -591,6 +605,7 @@ mod tests {
                 location_id: "loc".into(),
                 opened_at: "2026-01-01T00:00:00.000Z".into(),
                 closed_at: None,
+                order_discount: None,
             },
         )
         .unwrap();
@@ -611,7 +626,7 @@ mod tests {
                     quantity: 1,
                     taxable: false,
                     modifiers: vec![],
-                    note: None, fired: false,
+                    note: None, fired: false, discount: None,
                 }],
                 subtotal_cents: 250,
                 taxes: vec![],
@@ -620,6 +635,7 @@ mod tests {
                 payment_type: "cash".into(),
                 tab_id: None,
                 created_at: "2026-01-01T00:00:00.000Z".into(),
+                order_discount: None,
             },
         )
         .unwrap();

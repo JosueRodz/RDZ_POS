@@ -1,4 +1,35 @@
-import type { CartLine, TaxLine } from "@/lib/types";
+import type { CartLine, LineDiscount, OrderDiscount, TaxLine } from "@/lib/types";
+
+export const MAX_DISCOUNT_PERCENT = 50;
+
+/** Discount amount for a base, capped at 50% of it. Percent is clamped to [0,50]. */
+export function discountAmountCents(
+  baseCents: number,
+  discount: Pick<LineDiscount, "kind" | "percent" | "fixedCents"> | null | undefined,
+): number {
+  if (!discount || baseCents <= 0) return 0;
+  const cap = Math.floor(baseCents * (MAX_DISCOUNT_PERCENT / 100));
+  let amount = 0;
+  if (discount.kind === "percent") {
+    const pct = Math.min(Math.max(discount.percent ?? 0, 0), MAX_DISCOUNT_PERCENT);
+    amount = Math.round((baseCents * pct) / 100);
+  } else {
+    amount = Math.max(0, Math.round(discount.fixedCents ?? 0));
+  }
+  return Math.min(amount, cap);
+}
+
+export function lineDiscountCents(line: CartLine): number {
+  return discountAmountCents(lineTotalCents(line), line.discount);
+}
+
+export function lineNetCents(line: CartLine): number {
+  return lineTotalCents(line) - lineDiscountCents(line);
+}
+
+export function orderDiscountCentsFor(subtotalGrossCents: number, discount: OrderDiscount | null | undefined): number {
+  return discountAmountCents(subtotalGrossCents, discount);
+}
 
 export interface TaxRate {
   name: string;
@@ -25,8 +56,12 @@ export function subtotalCents(lines: CartLine[]): number {
 
 export function calcTaxes(lines: CartLine[], rates: TaxRate[]): TaxLine[] {
   const taxableCents = sumCents(
-    lines.filter((l) => l.taxable).map(lineTotalCents),
+    lines.filter((l) => l.taxable).map(lineNetCents),
   );
+  return taxesOnBase(taxableCents, rates);
+}
+
+export function taxesOnBase(taxableCents: number, rates: TaxRate[]): TaxLine[] {
   return rates
     .map((rate) => ({
       name: rate.name,
@@ -36,19 +71,50 @@ export function calcTaxes(lines: CartLine[], rates: TaxRate[]): TaxLine[] {
     .filter((t) => t.amountCents > 0);
 }
 
+export interface SaleTotals {
+  /** Net subtotal paid before tax/tip (after line + order discounts). */
+  subtotalCents: number;
+  grossSubtotalCents: number;
+  lineDiscountCents: number;
+  orderDiscountCents: number;
+  discountCents: number;
+  taxes: TaxLine[];
+  taxCents: number;
+  totalCents: number;
+}
+
 export function saleTotals(
   lines: CartLine[],
   rates: TaxRate[],
   tipCents: number,
-): { subtotalCents: number; taxes: TaxLine[]; taxCents: number; totalCents: number } {
-  const sub = subtotalCents(lines);
-  const taxes = calcTaxes(lines, rates);
+  orderDiscount?: OrderDiscount | null,
+): SaleTotals {
+  const gross = subtotalCents(lines);
+  const lineDiscount = sumCents(lines.map(lineDiscountCents));
+  const afterLines = gross - lineDiscount;
+  // Order and line discounts are mutually exclusive (enforced in UI);
+  // if both somehow present, order discount is ignored when line discounts exist.
+  const orderAmt = lineDiscount > 0 ? 0 : orderDiscountCentsFor(gross, orderDiscount);
+  const net = afterLines - orderAmt;
+
+  let taxableBase: number;
+  if (orderAmt > 0 && gross > 0) {
+    const taxableGross = sumCents(lines.filter((l) => l.taxable).map(lineTotalCents));
+    taxableBase = Math.round(taxableGross * ((gross - orderAmt) / gross));
+  } else {
+    taxableBase = sumCents(lines.filter((l) => l.taxable).map(lineNetCents));
+  }
+  const taxes = taxesOnBase(taxableBase, rates);
   const taxCents = sumCents(taxes.map((t) => t.amountCents));
   return {
-    subtotalCents: sub,
+    subtotalCents: net,
+    grossSubtotalCents: gross,
+    lineDiscountCents: lineDiscount,
+    orderDiscountCents: orderAmt,
+    discountCents: lineDiscount + orderAmt,
     taxes,
     taxCents,
-    totalCents: sub + taxCents + tipCents,
+    totalCents: net + taxCents + tipCents,
   };
 }
 

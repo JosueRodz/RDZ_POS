@@ -173,7 +173,7 @@ mod tests {
                 quantity: 1,
                 taxable: true,
                 modifiers: vec![],
-                note: None, fired: false,
+                note: None, fired: false, discount: None,
             }],
             subtotal_cents: 1000,
             taxes: vec![TaxLine { name: "IVU Estatal".into(), percentage: 10.5, amount_cents: 105 }],
@@ -182,6 +182,7 @@ mod tests {
             payment_type: "cash".into(),
             tab_id: None,
             created_at: "2026-10-30T12:00:00.000Z".into(),
+            order_discount: None,
         };
         create_sale_conn(&conn, &sale).unwrap();
         create_reversal_conn(&conn, &test_reversal("rev-1")).unwrap();

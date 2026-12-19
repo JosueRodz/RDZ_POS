@@ -352,7 +352,7 @@ mod tests {
                 quantity: 2,
                 taxable: true,
                 modifiers: vec![],
-                note: None, fired: false,
+                note: None, fired: false, discount: None,
             }],
             subtotal_cents: 2300,
             taxes: vec![TaxLine { name: "IVU Estatal".into(), percentage: 10.5, amount_cents: 242 }],
@@ -361,6 +361,7 @@ mod tests {
             payment_type: "cash".into(),
             tab_id: None,
             created_at: "2026-10-30T12:00:00.000Z".into(),
+            order_discount: None,
         }
     }
 

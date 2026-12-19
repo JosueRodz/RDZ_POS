@@ -14,6 +14,39 @@ export interface CartLineModifier {
   priceCents: number;
 }
 
+export type DiscountKind = "percent" | "fixed";
+
+export interface LineDiscount {
+  kind: DiscountKind;
+  /** Percentage points (e.g. 10 = 10%) when kind is "percent". */
+  percent?: number | null;
+  /** Cents when kind is "fixed". */
+  fixedCents?: number | null;
+  /** Computed snapshot in cents; saleTotals recomputes live from kind/value with the 50% cap. */
+  amountCents: number;
+  /** Required free-text reason (manager-entered). */
+  reasonText: string;
+  /** Manager staff id who approved (PIN verified). */
+  appliedBy: string;
+}
+
+export type OrderDiscountSource = "promo" | "staff_meal" | "manual";
+export type ManualOrderCode = "comp" | "loyalty" | "error" | "other";
+
+export interface OrderDiscount {
+  kind: DiscountKind;
+  percent?: number | null;
+  fixedCents?: number | null;
+  amountCents: number;
+  source: OrderDiscountSource;
+  /** Promo code word, "staff_meal", or a ManualOrderCode. */
+  code: string;
+  promoId?: string | null;
+  /** Cashier (promo/staff meal) or manager (manual) staff id. */
+  appliedBy: string;
+  note?: string | null;
+}
+
 export interface CartLine {
   id: string;
   catalogItemId: string;
@@ -25,6 +58,7 @@ export interface CartLine {
   note?: string;
   /** Kitchen ticket already fired for this line (tab lifecycle only). */
   fired?: boolean;
+  discount?: LineDiscount | null;
 }
 
 export interface SaleRecord {
@@ -35,6 +69,7 @@ export interface SaleRecord {
   terminalId: string;
   locationId: string;
   items: CartLine[];
+  /** Net subtotal after all discounts, before tax/tip. */
   subtotalCents: number;
   taxes: TaxLine[];
   tipCents: number;
@@ -42,6 +77,7 @@ export interface SaleRecord {
   paymentType: PaymentType;
   tabId?: string;
   createdAt: string;
+  orderDiscount?: OrderDiscount | null;
 }
 
 export type ReversalType = "void" | "refund" | "payout";
@@ -73,6 +109,7 @@ export interface TabRecord {
   guestCount?: number | null;
   status: TabStatus;
   lines: CartLine[];
+  orderDiscount?: OrderDiscount | null;
   saleId?: string;
   companyId: string;
   userId: string;
