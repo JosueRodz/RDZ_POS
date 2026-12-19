@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CloudOff, Eye, EyeOff, Loader2, PlugZap, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
@@ -31,9 +31,16 @@ const ENVIRONMENTS: { id: ConnectorForm["environment"]; labelKey: "connector.pro
   { id: "emulator", labelKey: "connector.emulator" },
 ];
 
-export function BackendFormCard() {
+export interface BackendFormCardProps {
+  onDirtyChange?: (dirty: boolean) => void;
+  onRegisterSave?: (fn: (() => Promise<boolean>) | null) => void;
+  hideSave?: boolean;
+}
+
+export function BackendFormCard({ onDirtyChange, onRegisterSave, hideSave }: BackendFormCardProps = {}) {
   const t = useI18n((s) => s.t);
   const [saved, setSaved] = useState<ConnectorConfig | null>(null);
+  const [baseline, setBaseline] = useState<ConnectorForm>(EMPTY_FORM);
   const [form, setForm] = useState<ConnectorForm>(EMPTY_FORM);
   const [loading, setLoading] = useState(true);
   const [discovering, setDiscovering] = useState(false);
@@ -46,20 +53,22 @@ export function BackendFormCard() {
       const stored = await loadConnector();
       setSaved(stored);
       if (stored) {
-        setForm(formFromConfig(stored));
+        const next = formFromConfig(stored);
+        setForm(next);
+        setBaseline(next);
       } else {
         const env = resolveConfig();
-        setForm(
-          env
-            ? {
-                ...EMPTY_FORM,
-                projectId: env.projectId,
-                apiKey: env.apiKey,
-                appId: env.appId,
-                authDomain: env.authDomain,
-              }
-            : EMPTY_FORM,
-        );
+        const next = env
+          ? {
+              ...EMPTY_FORM,
+              projectId: env.projectId,
+              apiKey: env.apiKey,
+              appId: env.appId,
+              authDomain: env.authDomain,
+            }
+          : EMPTY_FORM;
+        setForm(next);
+        setBaseline(next);
       }
     } finally {
       setLoading(false);
@@ -89,11 +98,20 @@ export function BackendFormCard() {
     }
   }
 
-  async function onSave() {
+  const dirty = useMemo(
+    () => JSON.stringify(form) !== JSON.stringify(baseline),
+    [form, baseline],
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  async function onSave(): Promise<boolean> {
     const result = buildConnectorConfig(form, Date.now());
     if ("error" in result) {
       toast.error(result.error);
-      return;
+      return false;
     }
     setSaving(true);
     try {
@@ -101,12 +119,22 @@ export function BackendFormCard() {
       useSettings.getState().markSaved();
       toast.success(t("connector.savedRestart"));
       await refresh();
+      return true;
     } catch (err) {
       toast.error(String(err));
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  const saveRef = useRef(onSave);
+  saveRef.current = onSave;
+  useEffect(() => {
+    onRegisterSave?.(() => saveRef.current());
+    return () => onRegisterSave?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function onRemove() {
     try {
@@ -312,14 +340,16 @@ export function BackendFormCard() {
           ) : null}
 
           <div className="flex items-center gap-3 flex-wrap">
-            <Button
-              onClick={() => void onSave()}
-              disabled={saving}
-              className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50 flex items-center gap-2"
-            >
-              <PlugZap className="w-4 h-4" />
-              {saving ? t("settings.saving") : t("connector.saveConnector")}
-            </Button>
+            {!hideSave ? (
+              <Button
+                onClick={() => void onSave()}
+                disabled={saving}
+                className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50 flex items-center gap-2"
+              >
+                <PlugZap className="w-4 h-4" />
+                {saving ? t("settings.saving") : t("connector.saveConnector")}
+              </Button>
+            ) : null}
             {saved ? (
               <Button
                 variant="ghost"

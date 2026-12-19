@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -110,7 +110,13 @@ function sampleReport(t: Templates): string {
   return zReportText(data, t.report);
 }
 
-export function TemplatesSection() {
+export interface TemplatesSectionProps {
+  onDirtyChange?: (dirty: boolean) => void;
+  onRegisterSave?: (fn: (() => Promise<boolean>) | null) => void;
+  hideSave?: boolean;
+}
+
+export function TemplatesSection({ onDirtyChange, onRegisterSave, hideSave }: TemplatesSectionProps = {}) {
   const t = useI18n((s) => s.t);
   const [saved, setSaved] = useState<Templates>(cloneTemplates(DEFAULT_TEMPLATES));
   const [draft, setDraft] = useState<Templates>(cloneTemplates(DEFAULT_TEMPLATES));
@@ -159,19 +165,32 @@ export function TemplatesSection() {
     setDraft((prev) => ({ ...prev, [kind]: defaultTemplate(kind) }));
   }
 
-  async function onSave() {
+  async function onSave(): Promise<boolean> {
     setSaving(true);
     try {
       await saveTemplates(draft);
       useSettings.getState().markSaved();
       setSaved(cloneTemplates(draft));
-      toast.success(t("templates.saved"));
+      if (!hideSave) toast.success(t("templates.saved"));
+      return true;
     } catch (err) {
       toast.error(String(err));
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  const saveRef = useRef(onSave);
+  saveRef.current = onSave;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => {
+    onRegisterSave?.(() => saveRef.current());
+    return () => onRegisterSave?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const previewText =
     kind === "kitchen"
@@ -380,14 +399,16 @@ export function TemplatesSection() {
                 </div>
               </div>
               <div className="flex items-center gap-3 flex-wrap">
-                <Button
-                  onClick={() => void onSave()}
-                  disabled={!dirty || saving}
-                  className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50 flex items-center gap-2"
-                >
-                  <Save className="w-4 h-4" />
-                  {saving ? t("settings.saving") : t("templates.saveTemplate")}
-                </Button>
+                {!hideSave ? (
+                  <Button
+                    onClick={() => void onSave()}
+                    disabled={!dirty || saving}
+                    className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50 flex items-center gap-2"
+                  >
+                    <Save className="w-4 h-4" />
+                    {saving ? t("settings.saving") : t("templates.saveTemplate")}
+                  </Button>
+                ) : null}
                 <Button
                   variant="ghost"
                   onClick={resetKind}

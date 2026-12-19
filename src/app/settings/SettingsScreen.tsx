@@ -749,7 +749,7 @@ function RegisterSection({ onDirtyChange, onRegisterSave }: SectionProps) {
   );
 }
 
-function PrintingSection({ onDirtyChange, onRegisterSave }: SectionProps) {
+function PrintingSection({ onDirtyChange, onRegisterSave, hideSave }: SectionProps) {
   const t = useI18n((s) => s.t);
   const [saved, setSaved] = useState({ host: "", port: "9100", width: "42", logoBitmap: false, latin1: false, inverse: true });
   const [form, setForm] = useState(saved);
@@ -798,7 +798,7 @@ function PrintingSection({ onDirtyChange, onRegisterSave }: SectionProps) {
       await pos.savePrinterConfig({ host, port, width, logoBitmap: form.logoBitmap, latin1: form.latin1, inverse: form.inverse });
       nudgePrintWorker();
       useSettings.getState().markSaved();
-      toast.success(host ? t("settings.printerSaved") : t("settings.printerCleared"));
+      if (!hideSave) toast.success(host ? t("settings.printerSaved") : t("settings.printerCleared"));
       await refresh();
       return true;
     } catch (err) {
@@ -920,13 +920,15 @@ function PrintingSection({ onDirtyChange, onRegisterSave }: SectionProps) {
           ))}
         </div>
         <div className="flex items-center gap-3 flex-wrap">
-          <Button
-            onClick={() => void onSave()}
-            disabled={!dirty || saving}
-            className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
-          >
-            {saving ? t("settings.saving") : t("settings.save")}
-          </Button>
+          {!hideSave ? (
+            <Button
+              onClick={() => void onSave()}
+              disabled={!dirty || saving}
+              className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
+            >
+              {saving ? t("settings.saving") : t("settings.save")}
+            </Button>
+          ) : null}
           <Button
             variant="outline"
             onClick={() => void onTest()}
@@ -947,19 +949,103 @@ function PrintingSection({ onDirtyChange, onRegisterSave }: SectionProps) {
 }
 
 function PrintingSectionWrapper({ onDirtyChange, onRegisterSave }: SectionProps) {
+  const t = useI18n((s) => s.t);
+  const [dirtyMap, setDirtyMap] = useState({ printer: false, templates: false });
+  const [saving, setSaving] = useState(false);
+  const saveFns = useRef(new Map<string, RegisterSaveFn>());
+
+  const registerChild = useCallback(
+    (key: string) => (fn: RegisterSaveFn | null) => {
+      if (fn) saveFns.current.set(key, fn);
+      else saveFns.current.delete(key);
+    },
+    [],
+  );
+  const registerPrinter = useMemo(() => registerChild("printer"), [registerChild]);
+  const registerTemplates = useMemo(() => registerChild("templates"), [registerChild]);
+
+  const anyDirty = dirtyMap.printer || dirtyMap.templates;
+  useEffect(() => {
+    onDirtyChange(anyDirty);
+  }, [anyDirty, onDirtyChange]);
+
+  async function saveAll(): Promise<boolean> {
+    setSaving(true);
+    try {
+      for (const key of ["printer", "templates"] as const) {
+        if (!dirtyMap[key]) continue;
+        const fn = saveFns.current.get(key);
+        if (fn) {
+          const ok = await fn();
+          if (!ok) return false;
+        }
+      }
+      toast.success(t("settings.saved"));
+      return true;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const saveRef = useRef(saveAll);
+  saveRef.current = saveAll;
+  useEffect(() => {
+    onRegisterSave?.(() => saveRef.current());
+    return () => onRegisterSave?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div className="space-y-6">
-      <PrintingSection onDirtyChange={onDirtyChange} onRegisterSave={onRegisterSave} />
-      <TemplatesSection />
+      <PrintingSection hideSave onDirtyChange={(d) => setDirtyMap((p) => ({ ...p, printer: d }))} onRegisterSave={registerPrinter} />
+      <TemplatesSection hideSave onDirtyChange={(d) => setDirtyMap((p) => ({ ...p, templates: d }))} onRegisterSave={registerTemplates} />
+      <div className="flex items-center gap-3">
+        <Button
+          type="button"
+          disabled={!anyDirty || saving}
+          onClick={() => void saveAll()}
+          className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
+        >
+          {saving ? t("settings.saving") : t("settings.save")}
+        </Button>
+        {anyDirty ? <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span> : null}
+      </div>
     </div>
   );
 }
 
-function SystemSection({ onDirtyChange }: SectionProps) {
+function SystemSection({ onDirtyChange, onRegisterSave }: SectionProps) {
   const t = useI18n((s) => s.t);
+  const [backendDirty, setBackendDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const backendSaveRef = useRef<RegisterSaveFn | null>(null);
+
+  const registerBackend = useCallback((fn: RegisterSaveFn | null) => {
+    backendSaveRef.current = fn;
+  }, []);
+
   useEffect(() => {
-    onDirtyChange(false);
-  }, [onDirtyChange]);
+    onDirtyChange(backendDirty);
+  }, [backendDirty, onDirtyChange]);
+
+  async function saveAll(): Promise<boolean> {
+    if (!backendDirty) return true;
+    setSaving(true);
+    try {
+      const fn = backendSaveRef.current;
+      return fn ? await fn() : true;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const saveRef = useRef(saveAll);
+  saveRef.current = saveAll;
+  useEffect(() => {
+    onRegisterSave?.(() => saveRef.current());
+    return () => onRegisterSave?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -972,9 +1058,20 @@ function SystemSection({ onDirtyChange }: SectionProps) {
           <span className="text-gray-400 group-open:rotate-180 transition-transform">▾</span>
         </summary>
         <div className="mt-4">
-          <BackendFormCard />
+          <BackendFormCard hideSave onDirtyChange={setBackendDirty} onRegisterSave={registerBackend} />
         </div>
       </details>
+      <div className="flex items-center gap-3">
+        <Button
+          type="button"
+          disabled={!backendDirty || saving}
+          onClick={() => void saveAll()}
+          className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
+        >
+          {saving ? t("settings.saving") : t("settings.save")}
+        </Button>
+        {backendDirty ? <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span> : null}
+      </div>
       <div className="pt-2">
         <h2 className="text-sm font-bold uppercase tracking-wider text-gray-400 mb-3">{t("settings.sessionActions")}</h2>
         <AccountSection />
@@ -1328,7 +1425,7 @@ export function SettingsScreen() {
             <PrintingSectionWrapper onDirtyChange={markDirty("printing")} onRegisterSave={registerSave} />
           ) : null}
           {activeTab === "system" ? (
-            <SystemSection onDirtyChange={markDirty("system")} />
+            <SystemSection onDirtyChange={markDirty("system")} onRegisterSave={registerSave} />
           ) : null}
         </div>
       </div>
