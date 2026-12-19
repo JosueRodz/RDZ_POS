@@ -12,6 +12,7 @@ import {
   type Templates,
 } from "@/lib/print/templates";
 import { loadTemplates, saveTemplates } from "@/lib/print/templates-store";
+import { useSettings } from "@/store/settings";
 import {
   kitchenTicketText,
   receiptText,
@@ -162,6 +163,7 @@ export function TemplatesSection() {
     setSaving(true);
     try {
       await saveTemplates(draft);
+      useSettings.getState().markSaved();
       setSaved(cloneTemplates(draft));
       toast.success(t("templates.saved"));
     } catch (err) {

@@ -24,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { ManagerPinPrompt } from "@/components/ManagerPinPrompt";
 import { PendingInbox } from "@/components/pending/PendingInbox";
+import { CategoriesCard } from "@/components/CategoriesCard";
 import { useI18n, type DictKey } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/format/date";
 import {
@@ -1248,6 +1249,16 @@ export function CatalogScreen() {
                   {category.name}
                 </Button>
               ))}
+            </div>
+
+            <div className="mb-6">
+              <CategoriesCard
+                onChanged={() => {
+                  void loadCategoriesWithSeed()
+                    .then(setCategories)
+                    .catch(() => undefined);
+                }}
+              />
             </div>
 
             <div className="border border-gray-200 rounded-xl overflow-hidden bg-white shadow-sm">

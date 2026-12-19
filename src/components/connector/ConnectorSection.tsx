@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 const SECTION_CARD =
   "bg-white border border-gray-100 rounded-2xl p-5 shadow-sm";
 
-export function ConnectorSection() {
+export function ConnectionSummaryCard() {
   const t = useI18n((s) => s.t);
   const [summary, setSummary] = useState({ pending: 0, failed: 0, synced: 0 });
   const syncStatus = useSync((s) => s.status);
@@ -35,7 +35,6 @@ export function ConnectorSection() {
   const applied = getConnectorConfig();
 
   return (
-    <section className="space-y-6">
       <div className={SECTION_CARD}>
         <h2 className="text-lg font-bold text-gray-900 mb-4">{t("connector.statusTitle")}</h2>
         <div className="space-y-3 text-sm">
@@ -81,7 +80,13 @@ export function ConnectorSection() {
           ) : null}
         </div>
       </div>
+  );
+}
 
+export function ConnectorSection() {
+  return (
+    <section className="space-y-6">
+      <ConnectionSummaryCard />
       <BackendFormCard />
       <AccountSection />
     </section>

@@ -483,7 +483,7 @@ export function TabsScreen() {
           </Button>
 
           <Button
-            onClick={() => navigate("/settings", { state: { tab: "tables" } })}
+            onClick={() => navigate("/settings", { state: { tab: "register" } })}
             className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 shadow-md hover:bg-orange-600 transition active:scale-95"
           >
             <Plus className="w-4 h-4" /> New Table

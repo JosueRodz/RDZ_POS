@@ -40,6 +40,18 @@ export async function loadSettings(): Promise<void> {
   }
 
   useSettings.getState().hydrate(settings, profile);
+  // Restore last-saved time from the persisted payload so the header never
+  // regresses to "never" after a reload.
+  if (rawSettings) {
+    try {
+      const parsed = JSON.parse(rawSettings) as { updatedAt?: unknown };
+      if (typeof parsed.updatedAt === "number" && parsed.updatedAt > 0) {
+        useSettings.getState().markSaved(parsed.updatedAt);
+      }
+    } catch {
+      /* ignore malformed stored settings */
+    }
+  }
   if (session) {
     sessionState.setTableCount(settings.tableCount);
     sessionState.setSession({

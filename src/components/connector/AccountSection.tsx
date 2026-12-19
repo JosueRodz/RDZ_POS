@@ -25,6 +25,7 @@ export function AccountSection() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const [signOutOpen, setSignOutOpen] = useState(false);
 
   const configured = firebaseConfigured();
   const signedInOnline = Boolean(session && !session.devMode);
@@ -60,6 +61,7 @@ export function AccountSection() {
   async function onSignOut() {
     try {
       await endTerminalSession();
+      setSignOutOpen(false);
       toast.success(t("connector.signedOut"));
     } catch (err) {
       toast.error(describeSignInError(err));
@@ -112,7 +114,7 @@ export function AccountSection() {
         <div className="flex items-center gap-3 flex-wrap">
           <Button
             variant="outline"
-            onClick={() => void onSignOut()}
+            onClick={() => setSignOutOpen(true)}
             className="h-auto px-4 py-2 rounded-lg font-bold flex items-center gap-2"
           >
             <LogOut className="w-4 h-4" /> {t("connector.signOut")}
@@ -178,6 +180,16 @@ export function AccountSection() {
           </p>
         </div>
       )}
+
+      <ConfirmDialog
+        open={signOutOpen}
+        title={t("settings.signOutConfirmTitle")}
+        description={t("settings.signOutConfirmDesc")}
+        confirmLabel={t("connector.signOut")}
+        destructive
+        onOpenChange={setSignOutOpen}
+        onConfirm={() => void onSignOut()}
+      />
 
       <ConfirmDialog
         open={disconnectOpen}

@@ -1,18 +1,21 @@
-import { useEffect } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import {
   BarChart3,
   BookOpenCheck,
   ClipboardList,
+  Printer,
   Settings,
   ShoppingCart,
   Table,
   Users,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useI18n, type DictKey } from "@/lib/i18n";
 import { startPrintWorker, stopPrintWorker } from "@/lib/print/worker";
 import { startSyncWorker, stopSyncWorker } from "@/lib/sync/worker";
 import { isManagerSession, useSession } from "@/store/session";
+import { pos } from "@/lib/tauri";
+import { PrintQueueDrawer } from "@/components/PrintQueueDrawer";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS: {
@@ -87,6 +90,33 @@ export function AppShell() {
     return () => stopPrintWorker();
   }, []);
 
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [failedCount, setFailedCount] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const jobs = await pos.listPrintJobs(null, 100);
+        if (cancelled) return;
+        setPendingCount(jobs.filter((j) => j.status === "pending" || j.status === "sending").length);
+        setFailedCount(jobs.filter((j) => j.status === "failed").length);
+      } catch {
+        // ignore
+      }
+    };
+    void refresh();
+    const id = window.setInterval(refresh, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [queueOpen]);
+
+  const badgeCount = failedCount + pendingCount;
+  const badgeColor = failedCount > 0 ? "bg-red-500" : pendingCount > 0 ? "bg-amber-500" : "";
+
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-white text-gray-800">
       <aside className="h-full w-20 shrink-0 flex flex-col items-center py-6 space-y-8 shadow-sm bg-white border-e border-gray-200 z-50">
@@ -140,7 +170,26 @@ export function AppShell() {
         </nav>
       </aside>
       <main className="flex-1 flex flex-col overflow-hidden bg-white">
-        <Outlet />
+        <div className="h-10 shrink-0 border-b border-gray-200 bg-white flex items-center justify-end px-4">
+          <button
+            type="button"
+            onClick={() => setQueueOpen(true)}
+            className="relative p-2 rounded-lg hover:bg-gray-100 text-gray-600 hover:text-orange-500 transition"
+            title="Print queue"
+            aria-label="Print queue"
+          >
+            <Printer className="w-5 h-5" />
+            {badgeCount > 0 && (
+              <span className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold text-white flex items-center justify-center ${badgeColor}`}>
+                {badgeCount}
+              </span>
+            )}
+          </button>
+        </div>
+        <div className="flex-1 flex flex-col overflow-hidden bg-white">
+          <Outlet />
+        </div>
+        <PrintQueueDrawer open={queueOpen} onOpenChange={setQueueOpen} />
       </main>
     </div>
   );

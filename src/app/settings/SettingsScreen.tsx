@@ -1,17 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
-  ArrowDown,
-  ArrowUp,
-  Check,
-  ClipboardList,
   Cloud,
-  CreditCard,
   Database,
   Download,
-  LayoutTemplate,
-  Pencil,
-  PlugZap,
   Plus,
   Printer,
   RefreshCw,
@@ -24,7 +16,9 @@ import { toast } from "sonner";
 import { useI18n, type DictKey } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { ConnectorSection } from "@/components/connector/ConnectorSection";
+import { ConnectionSummaryCard } from "@/components/connector/ConnectorSection";
+import { BackendFormCard } from "@/components/connector/BackendFormCard";
+import { AccountSection } from "@/components/connector/AccountSection";
 import { TemplatesSection } from "@/components/templates/TemplatesSection";
 import {
   Dialog,
@@ -36,7 +30,6 @@ import {
 import { useDirtyState } from "@/lib/hooks/useDirtyState";
 import { DATE_FORMATS, formatDateTime, type DateFormat } from "@/lib/format/date";
 import type { TaxRate } from "@/lib/money";
-import { loadCategoriesWithSeed } from "@/lib/register/categories";
 import { tableNumberFromLabel } from "@/lib/register/tabs";
 import { loadSettings, saveOperationalSettings } from "@/lib/settings/persist";
 import { fetchClients, type ClientOption } from "@/lib/firebase/profile";
@@ -49,20 +42,16 @@ import { useSync } from "@/store/sync";
 import { nudgeSync } from "@/lib/sync/worker";
 import { useSettings } from "@/store/settings";
 import { MAX_TABLE_COUNT, MIN_TABLE_COUNT, useSession } from "@/store/session";
-import type { Category, Locale, PaymentType, PrintJob, PrintJobStatus } from "@/lib/types";
+import type { Locale, PaymentType } from "@/lib/types";
 
 const SETTINGS_TABS: { id: SettingsTabId; label: DictKey; icon: typeof Settings }[] = [
   { id: "general", label: "settings.tabGeneral", icon: Settings },
-  { id: "tables", label: "settings.tabTables", icon: TableIcon },
-  { id: "menu", label: "settings.tabMenu", icon: ClipboardList },
-  { id: "payments", label: "settings.tabPayments", icon: CreditCard },
-  { id: "data", label: "settings.tabData", icon: Database },
+  { id: "register", label: "settings.tabRegister", icon: TableIcon },
   { id: "printing", label: "settings.tabPrinting", icon: Printer },
-  { id: "templates", label: "settings.tabTemplates", icon: LayoutTemplate },
-  { id: "connector", label: "settings.tabConnector", icon: PlugZap },
+  { id: "system", label: "settings.tabSystem", icon: Database },
 ];
 
-type SettingsTabId = "general" | "tables" | "menu" | "payments" | "data" | "printing" | "templates" | "connector";
+type SettingsTabId = "general" | "register" | "printing" | "system";
 
 type SettingsTab = SettingsTabId;
 
@@ -88,11 +77,15 @@ function initialsOf(name: string): string {
     .join("");
 }
 
+type RegisterSaveFn = () => Promise<boolean>;
+
 interface SectionProps {
   onDirtyChange: (dirty: boolean) => void;
+  onRegisterSave?: (fn: RegisterSaveFn | null) => void;
+  hideSave?: boolean;
 }
 
-function GeneralSection({ onDirtyChange }: SectionProps) {
+function GeneralSection({ onDirtyChange, onRegisterSave }: SectionProps) {
   const settings = useSettings((s) => s.settings);
   const profile = useSettings((s) => s.profile);
   const session = useSession((s) => s.session);
@@ -104,7 +97,6 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
 
   const saved = useMemo(
     () => ({
-      taxes: settings.taxes,
       dateFormat: settings.dateFormat,
       receiptFooter: settings.receiptFooter,
       invoiceClient: settings.invoiceClient,
@@ -124,13 +116,6 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
       .catch(() => setClients([]));
   }, [session]);
 
-  function setTax(index: number, patch: Partial<TaxRate>) {
-    setDraft({
-      ...draft,
-      taxes: draft.taxes.map((tax, i) => (i === index ? { ...tax, ...patch } : tax)),
-    });
-  }
-
   function pickClient(clientId: string) {
     const found = clients.find((c) => c.id === clientId);
     setDraft({
@@ -139,32 +124,35 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
     });
   }
 
-  async function save() {
-    for (const tax of draft.taxes) {
-      if (!Number.isFinite(tax.percentage) || tax.percentage < 0 || tax.percentage > 30) {
-        toast.error(t("settings.taxRange"));
-        return;
-      }
-    }
+  async function save(): Promise<boolean> {
     setSaving(true);
     try {
       await saveOperationalSettings(
         {
           ...settings,
-          taxes: draft.taxes.filter((tax) => tax.name.trim().length > 0),
           dateFormat: draft.dateFormat,
           receiptFooter: draft.receiptFooter,
           invoiceClient: draft.invoiceClient,
         },
         session?.staffId ?? null,
       );
-      toast.success(t("settings.generalSaved"));
+      toast.success(t("settings.saved"));
+      return true;
     } catch (err) {
       toast.error(String(err));
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    onRegisterSave?.(() => saveRef.current());
+    return () => onRegisterSave?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const businessAddress = [
     profile.address,
@@ -176,6 +164,30 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
 
   return (
     <section className="space-y-6">
+      {/* Terminal-local UI preference */}
+      <div className={`${SECTION_CARD} space-y-4`}>
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold text-gray-900">{t("settings.language")}</h2>
+          <span className="text-xs text-gray-400">{t("settings.languageApplies")}</span>
+        </div>
+        <div className="flex gap-2">
+          {(["en", "es"] as Locale[]).map((code) => (
+            <Button
+              key={code}
+              type="button"
+              variant="outline"
+              className={
+                locale === code
+                  ? "h-auto border-orange-500 bg-orange-500 px-4 py-2 font-bold text-white hover:bg-orange-600"
+                  : "h-auto border-gray-200 px-4 py-2 font-medium text-gray-600 hover:bg-gray-50"
+              }
+              onClick={() => setLocale(code)}
+            >
+              {code === "en" ? "English" : "Español"}
+            </Button>
+          ))}
+        </div>
+      </div>
       {/* Read-only business identity mirrored from Easy2Bill */}
       <div className={`${SECTION_CARD} space-y-4`}>
         <div className="flex items-center justify-between">
@@ -269,69 +281,6 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
         </div>
 
         <div>
-          <div className="flex items-center justify-between mb-1">
-            <label className={`${LABEL_CLASS} mb-0`}>{t("settings.taxComponents")}</label>
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-auto px-2 py-1 text-xs text-orange-600 hover:bg-orange-50"
-              onClick={() =>
-                setDraft({ ...draft, taxes: [...draft.taxes, { name: "", percentage: 0 }] })
-              }
-            >
-              <Plus className="w-3.5 h-3.5 mr-1" /> {t("settings.addTax")}
-            </Button>
-          </div>
-          <div className="space-y-2">
-            {draft.taxes.length === 0 ? (
-              <p className="text-xs text-gray-400">
-                {t("settings.noTaxes")}
-              </p>
-            ) : null}
-            {draft.taxes.map((tax, index) => (
-              <div
-                key={index}
-                className="grid grid-cols-[minmax(0,1fr)_8rem_2.75rem] gap-2 items-center"
-              >
-                <input
-                  type="text"
-                  placeholder={t("settings.taxNamePlaceholder")}
-                  value={tax.name}
-                  onChange={(event) => setTax(index, { name: event.target.value })}
-                  className={`${FIELD_CLASS} w-full min-w-0`}
-                />
-                <div className="relative">
-                  <input
-                    type="number"
-                    min="0"
-                    max="30"
-                    step="0.001"
-                    value={tax.percentage}
-                    onChange={(event) =>
-                      setTax(index, { percentage: Number(event.target.value) })
-                    }
-                    className={`${FIELD_CLASS} w-full pr-7`}
-                  />
-                  <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400">
-                    %
-                  </span>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-auto w-full p-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600"
-                  onClick={() =>
-                    setDraft({ ...draft, taxes: draft.taxes.filter((_, i) => i !== index) })
-                  }
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div>
           <label className={LABEL_CLASS}>{t("settings.receiptFooter")}</label>
           <textarea
             rows={2}
@@ -351,7 +300,7 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
             onClick={() => void save()}
             className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
           >
-            {saving ? t("settings.saving") : t("settings.saveGeneral")}
+            {saving ? t("settings.saving") : t("settings.save")}
           </Button>
           {dirty ? (
             <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span>
@@ -359,35 +308,11 @@ function GeneralSection({ onDirtyChange }: SectionProps) {
         </div>
       </div>
 
-      {/* Terminal-local UI preference */}
-      <div className={`${SECTION_CARD} space-y-4`}>
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-gray-900">{t("settings.language")}</h2>
-          <span className="text-xs text-gray-400">{t("settings.languageApplies")}</span>
-        </div>
-        <div className="flex gap-2">
-          {(["en", "es"] as Locale[]).map((code) => (
-            <Button
-              key={code}
-              type="button"
-              variant="outline"
-              className={
-                locale === code
-                  ? "h-auto border-orange-500 bg-orange-500 px-4 py-2 font-bold text-white hover:bg-orange-600"
-                  : "h-auto border-gray-200 px-4 py-2 font-medium text-gray-600 hover:bg-gray-50"
-              }
-              onClick={() => setLocale(code)}
-            >
-              {code === "en" ? "English" : "Español"}
-            </Button>
-          ))}
-        </div>
-      </div>
     </section>
   );
 }
 
-function TablesSection({ onDirtyChange }: SectionProps) {
+function TablesSection({ onDirtyChange, onRegisterSave, hideSave }: SectionProps) {
   const settings = useSettings((s) => s.settings);
   const session = useSession((s) => s.session);
   const t = useI18n((s) => s.t);
@@ -404,12 +329,12 @@ function TablesSection({ onDirtyChange }: SectionProps) {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
 
-  async function save() {
+  async function save(): Promise<boolean> {
     setError(null);
     const parsed = Math.trunc(Number(draft.tableCount));
     if (!Number.isFinite(parsed) || parsed < MIN_TABLE_COUNT || parsed > MAX_TABLE_COUNT) {
       setError(t("settings.tableCountRange", { min: MIN_TABLE_COUNT, max: MAX_TABLE_COUNT }));
-      return;
+      return false;
     }
     setSaving(true);
     try {
@@ -434,7 +359,7 @@ function TablesSection({ onDirtyChange }: SectionProps) {
               reservations: blockingReservations.length,
             }),
           );
-          return;
+          return false;
         }
       }
       await persistTableCount(parsed);
@@ -442,13 +367,23 @@ function TablesSection({ onDirtyChange }: SectionProps) {
         { ...settings, tableCount: parsed },
         session?.staffId ?? null,
       );
-      toast.success(t("settings.tablesApplied"));
+      if (!hideSave) toast.success(t("settings.saved"));
+      return true;
     } catch (err) {
       setError(String(err));
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    onRegisterSave?.(() => saveRef.current());
+    return () => onRegisterSave?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const previewCount = Math.min(Math.max(Math.trunc(Number(draft.tableCount)) || 0, 0), MAX_TABLE_COUNT);
 
@@ -475,19 +410,21 @@ function TablesSection({ onDirtyChange }: SectionProps) {
           <p className="text-sm font-medium text-destructive mb-3">{error}</p>
         ) : null}
 
-        <div className="flex items-center gap-3 mb-4">
-          <Button
-            type="button"
-            disabled={!dirty || saving}
-            onClick={() => void save()}
-            className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
-          >
-            {saving ? t("settings.applying") : t("settings.applyTables")}
-          </Button>
-          {dirty ? (
-            <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span>
-          ) : null}
-        </div>
+        {!hideSave ? (
+          <div className="flex items-center gap-3 mb-4">
+            <Button
+              type="button"
+              disabled={!dirty || saving}
+              onClick={() => void save()}
+              className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
+            >
+              {saving ? t("settings.saving") : t("settings.save")}
+            </Button>
+            {dirty ? (
+              <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span>
+            ) : null}
+          </div>
+        ) : null}
 
         <h3 className="text-xs uppercase tracking-wider text-gray-400 font-bold mb-2">
           {t("settings.tablePreview")}
@@ -511,7 +448,7 @@ function TablesSection({ onDirtyChange }: SectionProps) {
   );
 }
 
-function PaymentsSection({ onDirtyChange }: SectionProps) {
+function PaymentsSection({ onDirtyChange, onRegisterSave, hideSave }: SectionProps) {
   const settings = useSettings((s) => s.settings);
   const session = useSession((s) => s.session);
   const t = useI18n((s) => s.t);
@@ -538,20 +475,34 @@ function PaymentsSection({ onDirtyChange }: SectionProps) {
     });
   }
 
-  async function save() {
+  async function save(): Promise<boolean> {
+    if (Object.values(draft.paymentMethods).filter(Boolean).length < 1) {
+      toast.error(t("settings.payAtLeastOne"));
+      return false;
+    }
     setSaving(true);
     try {
       await saveOperationalSettings(
         { ...settings, paymentMethods: draft.paymentMethods },
         session?.staffId ?? null,
       );
-      toast.success(t("settings.paySaved"));
+      if (!hideSave) toast.success(t("settings.saved"));
+      return true;
     } catch (err) {
       toast.error(String(err));
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    onRegisterSave?.(() => saveRef.current());
+    return () => onRegisterSave?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <section className="space-y-6">
@@ -590,292 +541,220 @@ function PaymentsSection({ onDirtyChange }: SectionProps) {
           </p>
         ) : null}
 
-        <div className="flex items-center gap-3">
-          <Button
-            type="button"
-            disabled={!dirty || saving}
-            onClick={() => void save()}
-            className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
-          >
-            {saving ? t("settings.saving") : t("settings.savePayments")}
-          </Button>
-          {dirty ? (
-            <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span>
-          ) : null}
-        </div>
+        {!hideSave ? (
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              disabled={!dirty || saving}
+              onClick={() => void save()}
+              className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
+            >
+              {saving ? t("settings.saving") : t("settings.save")}
+            </Button>
+            {dirty ? (
+              <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </section>
   );
 }
 
-interface RenameTarget {
-  category: Category;
-  name: string;
-}
-
-function CategoriesSection() {
+function TaxSection({ onDirtyChange, onRegisterSave, hideSave }: SectionProps) {
+  const settings = useSettings((s) => s.settings);
+  const session = useSession((s) => s.session);
   const t = useI18n((s) => s.t);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [newName, setNewName] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [rename, setRename] = useState<RenameTarget | null>(null);
-  const [remove, setRemove] = useState<Category | null>(null);
-  const [removing, setRemoving] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setCategories(await loadCategoriesWithSeed());
-    } catch {
-      setCategories([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const saved = useMemo(() => ({ taxes: settings.taxes }), [settings.taxes]);
+  const { draft, setDraft, dirty } = useDirtyState(saved);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
 
-  async function addCategory(event: FormEvent) {
-    event.preventDefault();
-    const name = newName.trim();
-    if (!name) return;
-    setAdding(true);
+  function setTax(index: number, patch: Partial<TaxRate>) {
+    setDraft({
+      ...draft,
+      taxes: draft.taxes.map((tax, i) => (i === index ? { ...tax, ...patch } : tax)),
+    });
+  }
+
+  async function save(): Promise<boolean> {
+    for (const tax of draft.taxes) {
+      if (!Number.isFinite(tax.percentage) || tax.percentage < 0 || tax.percentage > 30) {
+        toast.error(t("settings.taxRange"));
+        return false;
+      }
+    }
+    setSaving(true);
     try {
-      await pos.upsertCategory({
-        id: "",
-        name,
-        sort: categories.length,
-        createdAt: 0,
-        updatedAt: 0,
-      });
-      setNewName("");
-      await load();
-      toast.success(t("settings.categoryAdded"));
+      await saveOperationalSettings(
+        { ...settings, taxes: draft.taxes.filter((tax) => tax.name.trim().length > 0) },
+        session?.staffId ?? null,
+      );
+      if (!hideSave) toast.success(t("settings.saved"));
+      return true;
     } catch (err) {
       toast.error(String(err));
+      return false;
     } finally {
-      setAdding(false);
+      setSaving(false);
     }
   }
 
-  async function saveRename() {
-    if (!rename) return;
-    const name = rename.name.trim();
-    if (!name) {
-      toast.error(t("settings.categoryNameRequired"));
-      return;
-    }
-    try {
-      await pos.upsertCategory({
-        ...rename.category,
-        name,
-      });
-      setRename(null);
-      await load();
-      toast.success(t("settings.categoryRenamed"));
-    } catch (err) {
-      toast.error(String(err));
-    }
-  }
-
-  async function move(index: number, direction: -1 | 1) {
-    const target = index + direction;
-    if (target < 0 || target >= categories.length) return;
-    const a = categories[index];
-    const b = categories[target];
-    try {
-      await pos.upsertCategory({ ...a, sort: target });
-      await pos.upsertCategory({ ...b, sort: index });
-      await load();
-    } catch (err) {
-      toast.error(String(err));
-    }
-  }
-
-  async function confirmRemove() {
-    if (!remove) return;
-    setRemoving(true);
-    try {
-      await pos.deleteCategory(remove.id);
-      setRemove(null);
-      await load();
-      toast.success(t("settings.categoryRemoved"));
-    } catch (err) {
-      toast.error(String(err));
-    } finally {
-      setRemoving(false);
-    }
-  }
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    onRegisterSave?.(() => saveRef.current());
+    return () => onRegisterSave?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <section className="space-y-6">
-      <div className={SECTION_CARD}>
-        <h2 className="text-lg font-bold text-gray-900 mb-4">{t("settings.menuCategories")}</h2>
-
-        <form onSubmit={(event) => void addCategory(event)} className="flex gap-3 mb-4 flex-wrap">
-          <input
-            type="text"
-            placeholder={t("settings.addCategoryPh")}
-            value={newName}
-            onChange={(event) => setNewName(event.target.value)}
-            className="flex-1 min-w-[160px] px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm"
-          />
+      <div className={`${SECTION_CARD} space-y-4`}>
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold text-gray-900">{t("settings.taxComponents")}</h2>
           <Button
-            type="submit"
-            disabled={adding || !newName.trim()}
-            className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition flex items-center gap-2 disabled:opacity-50"
+            type="button"
+            variant="ghost"
+            className="h-auto px-2 py-1 text-xs text-orange-600 hover:bg-orange-50"
+            onClick={() => setDraft({ ...draft, taxes: [...draft.taxes, { name: "", percentage: 0 }] })}
           >
-            <Plus className="w-4 h-4" /> {t("settings.addCategory")}
+            <Plus className="w-3.5 h-3.5 mr-1" /> {t("settings.addTax")}
           </Button>
-        </form>
-
-        <ul className="space-y-2">
-          {categories.map((category, index) => (
-            <li
-              key={category.id}
-              className="flex items-center justify-between bg-white border border-gray-100 rounded-xl px-4 py-3 shadow-sm"
-            >
-              <div className="min-w-0">
-                <span className="font-medium text-gray-800">{category.name}</span>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <Button
-                  variant="ghost"
-                  className="h-auto p-1.5 rounded text-gray-500 hover:bg-gray-100 disabled:opacity-30"
-                  disabled={index === 0}
-                  onClick={() => void move(index, -1)}
-                  title={t("settings.moveUp")}
-                >
-                  <ArrowUp className="w-4 h-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="h-auto p-1.5 rounded text-gray-500 hover:bg-gray-100 disabled:opacity-30"
-                  disabled={index === categories.length - 1}
-                  onClick={() => void move(index, 1)}
-                  title={t("settings.moveDown")}
-                >
-                  <ArrowDown className="w-4 h-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="h-auto p-1.5 rounded text-gray-500 hover:bg-orange-100 hover:text-orange-600"
-                  onClick={() =>
-                    setRename({
-                      category,
-                      name: category.name,
-                    })
-                  }
-                  title={t("settings.rename")}
-                >
-                  <Pencil className="w-4 h-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="h-auto p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600"
-                  onClick={() => setRemove(category)}
-                  title={t("settings.remove")}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
-            </li>
-          ))}
-          {categories.length === 0 ? (
-            <li className="py-6 text-center text-sm text-gray-400">
-              {loading ? t("settings.loadingCategories") : t("settings.noCategories")}
-            </li>
+        </div>
+        <div className="space-y-2">
+          {draft.taxes.length === 0 ? (
+            <p className="text-xs text-gray-400">{t("settings.noTaxes")}</p>
           ) : null}
-        </ul>
-
-        <p className="text-xs text-gray-400 mt-4">
-          {t("settings.categoriesHelp")}
-        </p>
-      </div>
-
-      <Dialog
-        open={rename !== null}
-        onOpenChange={(open) => {
-          if (!open) setRename(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("settings.renameCategory")}</DialogTitle>
-          </DialogHeader>
-          {rename ? (
-            <div className="space-y-3">
-              <div>
-                <label className={LABEL_CLASS}>{t("settings.name")}</label>
+          {draft.taxes.map((tax, index) => (
+            <div key={index} className="grid grid-cols-[minmax(0,1fr)_8rem_2.75rem] gap-2 items-center">
+              <input
+                type="text"
+                placeholder={t("settings.taxNamePlaceholder")}
+                value={tax.name}
+                onChange={(event) => setTax(index, { name: event.target.value })}
+                className={`${FIELD_CLASS} w-full min-w-0`}
+              />
+              <div className="relative">
                 <input
-                  autoFocus
-                  type="text"
-                  value={rename.name}
-                  onChange={(event) => setRename({ ...rename, name: event.target.value })}
-                  className={FIELD_CLASS}
+                  type="number"
+                  min="0"
+                  max="30"
+                  step="0.001"
+                  value={tax.percentage}
+                  onChange={(event) => setTax(index, { percentage: Number(event.target.value) })}
+                  className={`${FIELD_CLASS} w-full pr-7`}
                 />
+                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400">%</span>
               </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setRename(null)}>
-                  {t("settings.cancel")}
-                </Button>
-                <Button onClick={() => void saveRename()}>
-                  <Check className="w-4 h-4 mr-1" /> {t("settings.save")}
-                </Button>
-              </DialogFooter>
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-auto w-full p-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600"
+                onClick={() => setDraft({ ...draft, taxes: draft.taxes.filter((_, i) => i !== index) })}
+              >
+                <Trash2 className="w-4 h-4" />
+              </Button>
             </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-
-      <ConfirmDialog
-        open={remove !== null}
-        title={t("settings.removeCategoryTitle")}
-        description={
-          remove
-            ? t("settings.removeCategoryDesc", { name: remove.name })
-            : undefined
-        }
-        confirmLabel={t("settings.remove")}
-        destructive
-        pending={removing}
-        onOpenChange={(open) => {
-          if (!open && !removing) setRemove(null);
-        }}
-        onConfirm={() => void confirmRemove()}
-      />
+          ))}
+        </div>
+        {!hideSave ? (
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              disabled={!dirty || saving}
+              onClick={() => void save()}
+              className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
+            >
+              {saving ? t("settings.saving") : t("settings.save")}
+            </Button>
+            {dirty ? <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span> : null}
+          </div>
+        ) : null}
+      </div>
     </section>
   );
 }
 
-const PRINT_JOB_STATUS_CHIP: Record<PrintJobStatus, string> = {
-  pending: "bg-amber-50 border-amber-200 text-amber-700",
-  sending: "bg-blue-50 border-blue-200 text-blue-700",
-  sent: "bg-green-50 border-green-200 text-green-700",
-  failed: "bg-red-50 border-red-200 text-red-700",
-  canceled: "bg-gray-50 border-gray-200 text-gray-500",
-};
-
-const PRINT_JOB_KIND_LABEL: Record<string, DictKey> = {
-  kitchen: "settings.jobKitchen",
-  zreport: "settings.jobZreport",
-  receipt: "settings.jobReceipt",
-  test: "settings.jobTest",
-};
-
-function PrintingSection({ onDirtyChange }: SectionProps) {
-  const locale = useI18n((s) => s.locale);
+function RegisterSection({ onDirtyChange, onRegisterSave }: SectionProps) {
   const t = useI18n((s) => s.t);
-  const settings = useSettings((s) => s.settings);
+  const [dirtyMap, setDirtyMap] = useState({ tables: false, payments: false, taxes: false });
+  const [saving, setSaving] = useState(false);
+  const saveFns = useRef(new Map<string, RegisterSaveFn>());
+
+  const registerChild = useCallback(
+    (key: string) => (fn: RegisterSaveFn | null) => {
+      if (fn) saveFns.current.set(key, fn);
+      else saveFns.current.delete(key);
+    },
+    [],
+  );
+  const registerTables = useMemo(() => registerChild("tables"), [registerChild]);
+  const registerPayments = useMemo(() => registerChild("payments"), [registerChild]);
+  const registerTaxes = useMemo(() => registerChild("taxes"), [registerChild]);
+
+  const anyDirty = dirtyMap.tables || dirtyMap.payments || dirtyMap.taxes;
+  useEffect(() => {
+    onDirtyChange(anyDirty);
+  }, [anyDirty, onDirtyChange]);
+
+  async function saveAll(): Promise<boolean> {
+    setSaving(true);
+    try {
+      for (const key of ["tables", "payments", "taxes"] as const) {
+        const dirty = dirtyMap[key];
+        if (!dirty) continue;
+        const fn = saveFns.current.get(key);
+        if (fn) {
+          const ok = await fn();
+          if (!ok) return false;
+        }
+      }
+      toast.success(t("settings.saved"));
+      return true;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const saveRef = useRef(saveAll);
+  saveRef.current = saveAll;
+  useEffect(() => {
+    onRegisterSave?.(() => saveRef.current());
+    return () => onRegisterSave?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="space-y-6">
+      <TablesSection hideSave onRegisterSave={registerTables} onDirtyChange={(d) => setDirtyMap((p) => ({ ...p, tables: d }))} />
+      <PaymentsSection hideSave onRegisterSave={registerPayments} onDirtyChange={(d) => setDirtyMap((p) => ({ ...p, payments: d }))} />
+      <TaxSection hideSave onRegisterSave={registerTaxes} onDirtyChange={(d) => setDirtyMap((p) => ({ ...p, taxes: d }))} />
+      <div className="flex items-center gap-3">
+        <Button
+          type="button"
+          disabled={!anyDirty || saving}
+          onClick={() => void saveAll()}
+          className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
+        >
+          {saving ? t("settings.saving") : t("settings.save")}
+        </Button>
+        {anyDirty ? <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span> : null}
+      </div>
+    </div>
+  );
+}
+
+function PrintingSection({ onDirtyChange, onRegisterSave }: SectionProps) {
+  const t = useI18n((s) => s.t);
   const [saved, setSaved] = useState({ host: "", port: "9100", width: "42", logoBitmap: false, latin1: false, inverse: true });
   const [form, setForm] = useState(saved);
-  const [jobs, setJobs] = useState<PrintJob[]>([]);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [busyJob, setBusyJob] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const config = await pos.getPrinterConfig().catch(() => null);
@@ -889,7 +768,6 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
     };
     setSaved(next);
     setForm(next);
-    setJobs(await pos.listPrintJobs(null, 30).catch(() => []));
   }, []);
 
   useEffect(() => {
@@ -907,26 +785,37 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
 
-  async function onSave() {
+  async function onSave(): Promise<boolean> {
     const host = form.host.trim();
     const port = Math.trunc(Number(form.port));
     const width = Number(form.width);
     if (host && (!Number.isInteger(port) || port < 1 || port > 65535)) {
       toast.error(t("settings.portRange"));
-      return;
+      return false;
     }
     setSaving(true);
     try {
       await pos.savePrinterConfig({ host, port, width, logoBitmap: form.logoBitmap, latin1: form.latin1, inverse: form.inverse });
       nudgePrintWorker();
+      useSettings.getState().markSaved();
       toast.success(host ? t("settings.printerSaved") : t("settings.printerCleared"));
       await refresh();
+      return true;
     } catch (err) {
       toast.error(String(err));
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  const saveRef = useRef(onSave);
+  saveRef.current = onSave;
+  useEffect(() => {
+    onRegisterSave?.(() => saveRef.current());
+    return () => onRegisterSave?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function onTest() {
     setTesting(true);
@@ -961,20 +850,6 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
       toast.error(String(err));
     } finally {
       setTesting(false);
-    }
-  }
-
-  async function act(id: string, action: "reprint" | "cancel") {
-    setBusyJob(id);
-    try {
-      if (action === "reprint") await pos.reprintPrintJob(id);
-      else await pos.cancelPrintJob(id);
-      nudgePrintWorker();
-      await refresh();
-    } catch (err) {
-      toast.error(String(err));
-    } finally {
-      setBusyJob(null);
     }
   }
 
@@ -1050,7 +925,7 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
             disabled={!dirty || saving}
             className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
           >
-            {saving ? t("settings.saving") : t("settings.savePrinter")}
+            {saving ? t("settings.saving") : t("settings.save")}
           </Button>
           <Button
             variant="outline"
@@ -1067,84 +942,44 @@ function PrintingSection({ onDirtyChange }: SectionProps) {
         </div>
       </div>
 
-      <div className={SECTION_CARD}>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold text-gray-900">{t("settings.printQueue")}</h2>
-          <Button
-            variant="ghost"
-            onClick={() => void refresh()}
-            className="h-auto p-2 rounded-lg text-gray-500 hover:bg-gray-100"
-            title={t("settings.refreshQueue")}
-          >
-            <RefreshCw className="w-4 h-4" />
-          </Button>
-        </div>
-        {jobs.length === 0 ? (
-          <p className="text-sm text-gray-400 py-4 text-center">
-            {t("settings.noJobs")}
-          </p>
-        ) : (
-          <ul className="divide-y divide-gray-100">
-            {jobs.map((job) => (
-              <li key={job.id} className="py-3 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      {job.kind in PRINT_JOB_KIND_LABEL ? t(PRINT_JOB_KIND_LABEL[job.kind]) : job.kind}
-                    </span>
-                    <span
-                      className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${PRINT_JOB_STATUS_CHIP[job.status]}`}
-                    >
-                      {job.status}
-                    </span>
-                    {job.attempts > 0 && job.status !== "sent" ? (
-                      <span className="text-[10px] text-gray-400">
-                        {t("settings.attempts", { count: job.attempts })}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="text-xs text-gray-500 truncate mt-0.5">
-                    {job.text.split("\n")[0] || job.id}
-                  </div>
-                  {job.lastError ? (
-                    <div className="text-[10px] text-red-500 truncate">
-                      {job.lastError}
-                    </div>
-                  ) : null}
-                  <div className="text-[10px] text-gray-400">
-                    {formatDateTime(job.createdAt, settings.dateFormat, locale)}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  {(job.status === "failed" ||
-                    job.status === "canceled" ||
-                    job.status === "sent") ? (
-                    <Button
-                      variant="ghost"
-                      disabled={busyJob === job.id}
-                      onClick={() => void act(job.id, "reprint")}
-                      className="h-auto px-2 py-1 text-xs font-bold text-orange-600 hover:bg-orange-50"
-                    >
-                      {t("settings.reprint")}
-                    </Button>
-                  ) : null}
-                  {(job.status === "pending" || job.status === "failed") ? (
-                    <Button
-                      variant="ghost"
-                      disabled={busyJob === job.id}
-                      onClick={() => void act(job.id, "cancel")}
-                      className="h-auto px-2 py-1 text-xs font-bold text-gray-500 hover:bg-gray-100"
-                    >
-                      {t("settings.cancel")}
-                    </Button>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
     </section>
+  );
+}
+
+function PrintingSectionWrapper({ onDirtyChange, onRegisterSave }: SectionProps) {
+  return (
+    <div className="space-y-6">
+      <PrintingSection onDirtyChange={onDirtyChange} onRegisterSave={onRegisterSave} />
+      <TemplatesSection />
+    </div>
+  );
+}
+
+function SystemSection({ onDirtyChange }: SectionProps) {
+  const t = useI18n((s) => s.t);
+  useEffect(() => {
+    onDirtyChange(false);
+  }, [onDirtyChange]);
+
+  return (
+    <div className="space-y-6">
+      <ConnectionSummaryCard />
+      <DataSection />
+      <UpdaterSection />
+      <details className={`${SECTION_CARD} group`}>
+        <summary className="cursor-pointer font-bold text-gray-900 list-none flex items-center justify-between">
+          {t("settings.advancedConnection")}
+          <span className="text-gray-400 group-open:rotate-180 transition-transform">▾</span>
+        </summary>
+        <div className="mt-4">
+          <BackendFormCard />
+        </div>
+      </details>
+      <div className="pt-2">
+        <h2 className="text-sm font-bold uppercase tracking-wider text-gray-400 mb-3">{t("settings.sessionActions")}</h2>
+        <AccountSection />
+      </div>
+    </div>
   );
 }
 
@@ -1349,11 +1184,6 @@ function DataSection() {
         </p>
       </div>
 
-      <div className={SECTION_CARD}>
-        <h2 className="text-lg font-bold text-gray-900 mb-4">{t("settings.updatesTitle")}</h2>
-        <UpdaterSection />
-      </div>
-
       <ConfirmDialog
         open={pendingImport !== null}
         title={t("settings.replaceTitle")}
@@ -1381,14 +1211,30 @@ export function SettingsScreen() {
   const settings = useSettings((s) => s.settings);
   const lastSavedAt = useSettings((s) => s.lastSavedAt);
   const location = useLocation();
-  const deepLinkTab = (location.state as { tab?: SettingsTab } | null)?.tab;
-  const [activeTab, setActiveTab] = useState<SettingsTab>(
+  const deepLinkTab = (location.state as { tab?: string } | null)?.tab;
+  const LEGACY_TAB_MAP: Record<string, SettingsTab> = {
+    tables: "register",
+    payments: "register",
+    menu: "register",
+    data: "system",
+    connector: "system",
+    templates: "printing",
+  };
+  const normalizedDeepLink: SettingsTab | undefined =
     deepLinkTab && SETTINGS_TABS.some((item) => item.id === deepLinkTab)
-      ? deepLinkTab
-      : "general",
-  );
+      ? (deepLinkTab as SettingsTab)
+      : deepLinkTab
+        ? LEGACY_TAB_MAP[deepLinkTab]
+        : undefined;
+  const [activeTab, setActiveTab] = useState<SettingsTab>(normalizedDeepLink ?? "general");
   const [dirtyTabs, setDirtyTabs] = useState<Partial<Record<SettingsTab, boolean>>>({});
   const [pendingSwitch, setPendingSwitch] = useState<SettingsTab | null>(null);
+  const [switchSaving, setSwitchSaving] = useState(false);
+  const saveHandlerRef = useRef<RegisterSaveFn | null>(null);
+  const registerSave = useCallback((fn: RegisterSaveFn | null) => {
+    saveHandlerRef.current = fn;
+  }, []);
+  const anyDirty = Object.values(dirtyTabs).some(Boolean);
 
   const currentName = session?.staffName || session?.companyName || "RDZ POS";
 
@@ -1454,57 +1300,93 @@ export function SettingsScreen() {
           })}
         </div>
 
-        <div className="flex items-center gap-3 text-xs text-gray-400 shrink-0">
-          <Cloud className="w-4 h-4" />
-          <span>
-            {t("settings.lastSaved", {
-              when: lastSavedAt
-                ? formatDateTime(lastSavedAt, settings.dateFormat)
-                : t("settings.never"),
-            })}
-          </span>
+        <div className="flex items-center gap-3 text-xs shrink-0">
+          <Cloud className={`w-4 h-4 ${anyDirty ? "text-amber-500" : "text-gray-400"}`} />
+          {anyDirty ? (
+            <span className="font-medium text-amber-600">{t("settings.unsaved")}</span>
+          ) : (
+            <span className="text-gray-400">
+              {t("settings.lastSaved", {
+                when: lastSavedAt
+                  ? formatDateTime(lastSavedAt, settings.dateFormat)
+                  : t("settings.notSavedYet"),
+              })}
+            </span>
+          )}
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-6 bg-gray-50">
         <div className="max-w-5xl mx-auto space-y-6">
           {activeTab === "general" ? (
-            <GeneralSection onDirtyChange={markDirty("general")} />
+            <GeneralSection onDirtyChange={markDirty("general")} onRegisterSave={registerSave} />
           ) : null}
-          {activeTab === "tables" ? (
-            <TablesSection onDirtyChange={markDirty("tables")} />
+          {activeTab === "register" ? (
+            <RegisterSection onDirtyChange={markDirty("register")} onRegisterSave={registerSave} />
           ) : null}
-          {activeTab === "menu" ? <CategoriesSection /> : null}
-          {activeTab === "payments" ? (
-            <PaymentsSection onDirtyChange={markDirty("payments")} />
-          ) : null}
-          {activeTab === "data" ? <DataSection /> : null}
           {activeTab === "printing" ? (
-            <PrintingSection onDirtyChange={markDirty("printing")} />
+            <PrintingSectionWrapper onDirtyChange={markDirty("printing")} onRegisterSave={registerSave} />
           ) : null}
-          {activeTab === "templates" ? <TemplatesSection /> : null}
-          {activeTab === "connector" ? <ConnectorSection /> : null}
+          {activeTab === "system" ? (
+            <SystemSection onDirtyChange={markDirty("system")} />
+          ) : null}
         </div>
       </div>
 
-      <ConfirmDialog
+      <Dialog
         open={pendingSwitch !== null}
-        title={t("settings.discardTitle")}
-        description={t("settings.discardDesc")}
-        confirmLabel={t("settings.discard")}
-        cancelLabel={t("settings.keepEditing")}
-        destructive
         onOpenChange={(open) => {
-          if (!open) setPendingSwitch(null);
+          if (!open && !switchSaving) setPendingSwitch(null);
         }}
-        onConfirm={() => {
-          if (pendingSwitch) {
-            setDirtyTabs((prev) => ({ ...prev, [activeTab]: false }));
-            setActiveTab(pendingSwitch);
-          }
-          setPendingSwitch(null);
-        }}
-      />
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("settings.discardTitle")}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-gray-500">{t("settings.discardDesc")}</p>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button
+              variant="ghost"
+              disabled={switchSaving}
+              onClick={() => setPendingSwitch(null)}
+              className="h-auto px-4 py-2 rounded-lg font-bold text-gray-600 hover:bg-gray-100"
+            >
+              {t("settings.stay")}
+            </Button>
+            <Button
+              variant="outline"
+              disabled={switchSaving}
+              onClick={() => {
+                if (pendingSwitch) {
+                  setDirtyTabs((prev) => ({ ...prev, [activeTab]: false }));
+                  setActiveTab(pendingSwitch);
+                }
+                setPendingSwitch(null);
+              }}
+              className="h-auto px-4 py-2 rounded-lg font-bold text-red-600 border-red-200 hover:bg-red-50"
+            >
+              {t("settings.discard")}
+            </Button>
+            <Button
+              disabled={switchSaving}
+              onClick={async () => {
+                if (!pendingSwitch) return;
+                setSwitchSaving(true);
+                const fn = saveHandlerRef.current;
+                const ok = fn ? await fn() : true;
+                setSwitchSaving(false);
+                if (!ok) return;
+                setDirtyTabs((prev) => ({ ...prev, [activeTab]: false }));
+                setActiveTab(pendingSwitch);
+                setPendingSwitch(null);
+              }}
+              className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md disabled:opacity-50"
+            >
+              {switchSaving ? t("settings.saving") : t("settings.save")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

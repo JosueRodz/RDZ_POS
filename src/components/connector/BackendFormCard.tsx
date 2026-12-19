@@ -16,6 +16,7 @@ import {
 } from "@/lib/connector/form";
 import { discoverConfig, DiscoveryError } from "@/lib/connector/discover";
 import { clearConnector, loadConnector, saveConnector } from "@/lib/connector/persist";
+import { useSettings } from "@/store/settings";
 
 const FIELD_CLASS =
   "w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm";
@@ -97,6 +98,7 @@ export function BackendFormCard() {
     setSaving(true);
     try {
       await saveConnector(result.config);
+      useSettings.getState().markSaved();
       toast.success(t("connector.savedRestart"));
       await refresh();
     } catch (err) {
