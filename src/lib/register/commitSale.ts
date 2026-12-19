@@ -1,6 +1,6 @@
-import { saleTotals, type TaxRate } from "@/lib/money";
+import { lineDiscountCents, saleTotals, type TaxRate } from "@/lib/money";
 import { pos } from "@/lib/tauri";
-import type { CartLine, PaymentType, SaleRecord } from "@/lib/types";
+import type { CartLine, OrderDiscount, PaymentType, SaleRecord } from "@/lib/types";
 import { nudgeSync } from "@/lib/sync/worker";
 import type { Session } from "@/store/session";
 import { useSync } from "@/store/sync";
@@ -21,6 +21,7 @@ export interface CommitSaleInput {
   session: Session;
   rates: TaxRate[];
   tabId?: string;
+  orderDiscount?: OrderDiscount | null;
 }
 
 /**
@@ -30,11 +31,18 @@ export interface CommitSaleInput {
  * Firestore doc id, so retries can never double-book.
  */
 export async function commitSale(input: CommitSaleInput): Promise<SaleRecord> {
-  const { lines, tipCents, paymentType, session, rates, tabId } = input;
+  const { lines, tipCents, paymentType, session, rates, tabId, orderDiscount } = input;
   if (lines.length === 0) throw new Error("cannot commit an empty sale");
   if (!session.staffId) throw new Error("no staff on session — PIN required");
 
-  const totals = saleTotals(lines, rates, tipCents);
+  const totals = saleTotals(lines, rates, tipCents, orderDiscount ?? null);
+  // Stamp computed snapshot amounts (50%-capped) onto the stored discounts.
+  const stampedLines: CartLine[] = lines.map((l) =>
+    l.discount ? { ...l, discount: { ...l.discount, amountCents: lineDiscountCents(l) } } : l,
+  );
+  const stampedOrderDiscount: OrderDiscount | null = orderDiscount
+    ? { ...orderDiscount, amountCents: totals.orderDiscountCents }
+    : null;
   const sale: SaleRecord = {
     id: crypto.randomUUID(),
     companyId: session.companyId,
@@ -42,7 +50,7 @@ export async function commitSale(input: CommitSaleInput): Promise<SaleRecord> {
     staffId: session.staffId,
     terminalId: session.terminalId,
     locationId: session.locationId,
-    items: lines,
+    items: stampedLines,
     subtotalCents: totals.subtotalCents,
     taxes: totals.taxes,
     tipCents,
@@ -50,6 +58,7 @@ export async function commitSale(input: CommitSaleInput): Promise<SaleRecord> {
     paymentType,
     tabId,
     createdAt: new Date().toISOString(),
+    orderDiscount: stampedOrderDiscount,
   };
 
   const saved = await pos.createSale(sale);

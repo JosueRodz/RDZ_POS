@@ -20,6 +20,7 @@ import { ConnectionSummaryCard } from "@/components/connector/ConnectorSection";
 import { BackendFormCard } from "@/components/connector/BackendFormCard";
 import { AccountSection } from "@/components/connector/AccountSection";
 import { TemplatesSection } from "@/components/templates/TemplatesSection";
+import { PromosCard } from "@/components/PromosCard";
 import {
   Dialog,
   DialogContent,
@@ -729,11 +730,22 @@ function RegisterSection({ onDirtyChange, onRegisterSave }: SectionProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const setTablesDirty = useCallback((d: boolean) => {
+    setDirtyMap((p) => (p.tables === d ? p : { ...p, tables: d }));
+  }, []);
+  const setPaymentsDirty = useCallback((d: boolean) => {
+    setDirtyMap((p) => (p.payments === d ? p : { ...p, payments: d }));
+  }, []);
+  const setTaxesDirty = useCallback((d: boolean) => {
+    setDirtyMap((p) => (p.taxes === d ? p : { ...p, taxes: d }));
+  }, []);
+
   return (
     <div className="space-y-6">
-      <TablesSection hideSave onRegisterSave={registerTables} onDirtyChange={(d) => setDirtyMap((p) => ({ ...p, tables: d }))} />
-      <PaymentsSection hideSave onRegisterSave={registerPayments} onDirtyChange={(d) => setDirtyMap((p) => ({ ...p, payments: d }))} />
-      <TaxSection hideSave onRegisterSave={registerTaxes} onDirtyChange={(d) => setDirtyMap((p) => ({ ...p, taxes: d }))} />
+      <TablesSection hideSave onRegisterSave={registerTables} onDirtyChange={setTablesDirty} />
+      <PaymentsSection hideSave onRegisterSave={registerPayments} onDirtyChange={setPaymentsDirty} />
+      <TaxSection hideSave onRegisterSave={registerTaxes} onDirtyChange={setTaxesDirty} />
+      <PromosCard />
       <div className="flex items-center gap-3">
         <Button
           type="button"
@@ -995,10 +1007,17 @@ function PrintingSectionWrapper({ onDirtyChange, onRegisterSave }: SectionProps)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const setPrinterDirty = useCallback((d: boolean) => {
+    setDirtyMap((p) => (p.printer === d ? p : { ...p, printer: d }));
+  }, []);
+  const setTemplatesDirty = useCallback((d: boolean) => {
+    setDirtyMap((p) => (p.templates === d ? p : { ...p, templates: d }));
+  }, []);
+
   return (
     <div className="space-y-6">
-      <PrintingSection hideSave onDirtyChange={(d) => setDirtyMap((p) => ({ ...p, printer: d }))} onRegisterSave={registerPrinter} />
-      <TemplatesSection hideSave onDirtyChange={(d) => setDirtyMap((p) => ({ ...p, templates: d }))} onRegisterSave={registerTemplates} />
+      <PrintingSection hideSave onDirtyChange={setPrinterDirty} onRegisterSave={registerPrinter} />
+      <TemplatesSection hideSave onDirtyChange={setTemplatesDirty} onRegisterSave={registerTemplates} />
       <div className="flex items-center gap-3">
         <Button
           type="button"

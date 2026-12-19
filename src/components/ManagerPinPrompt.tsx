@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PinPad, MIN_PIN_LENGTH } from "@/app/auth/StaffGateScreen";
-import { verifyManagerPin } from "@/lib/auth/manager";
+import { verifyManagerIdentity } from "@/lib/auth/manager";
 import { usePinKeyboard } from "@/lib/hooks/usePinKeyboard";
 
 export interface ManagerPinPromptProps {
@@ -17,7 +17,7 @@ export interface ManagerPinPromptProps {
   title?: string;
   description?: string;
   onOpenChange: (open: boolean) => void;
-  onVerified: () => void;
+  onVerified: (pin: string, managerId: string) => void;
 }
 
 export function ManagerPinPrompt({
@@ -42,14 +42,15 @@ export function ManagerPinPrompt({
     setPending(true);
     setError(null);
     try {
-      const ok = await verifyManagerPin(pin);
-      if (!ok) {
+      const manager = await verifyManagerIdentity(pin);
+      if (!manager) {
         setError(t("manager.wrongPin"));
         setPin("");
         return;
       }
+      const verifiedPin = pin;
       reset();
-      onVerified();
+      onVerified(verifiedPin, manager.id);
     } catch {
       setError(t("manager.couldNotVerify"));
     } finally {

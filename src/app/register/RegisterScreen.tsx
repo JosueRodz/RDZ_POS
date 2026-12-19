@@ -15,11 +15,13 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { DEFAULT_IVU_RATES, formatMoney, lineTotalCents, saleTotals } from "@/lib/money";
+import { DEFAULT_IVU_RATES, formatMoney, lineDiscountCents, lineNetCents, lineTotalCents, saleTotals } from "@/lib/money";
+import { LineDiscountDialog, OrderDiscountDialog } from "@/components/DiscountDialogs";
+import type { OrderDiscount } from "@/lib/types";
 import { refreshSyncStatus } from "@/lib/register/commitSale";
 import { seedDemoCatalogIfEmpty } from "@/lib/register/demoCatalog";
 import { pos } from "@/lib/tauri";
-import type { CatalogItem, Category, InventoryItem, PaymentType, Recipe, SaleRecord, TabRecord } from "@/lib/types";
+import type { CartLine, CatalogItem, Category, InventoryItem, PaymentType, Recipe, SaleRecord, TabRecord } from "@/lib/types";
 import { useCart } from "@/store/cart";
 import { enabledPaymentMethodList } from "@/lib/settings/model";
 import { useSettings } from "@/store/settings";
@@ -51,17 +53,15 @@ export function RegisterScreen() {
   const session = useSession((s) => s.session);
   const settings = useSettings((s) => s.settings);
   const rates = session?.taxes ?? DEFAULT_IVU_RATES;
-  const {
-    lines,
-    tipCents,
-    addFromCatalog,
-    updateQuantity,
-    setNote,
-    setTipCents,
-    setLines,
-    clear,
-  } = useCart();
-  const totals = saleTotals(lines, rates, tipCents);
+  const { lines, addFromCatalog, updateQuantity, setNote, setLines, clear } = useCart();
+  const [orderDiscount, setOrderDiscount] = useState<OrderDiscount | null>(null);
+  const [tipPercent, setTipPercent] = useState(0);
+  const [discountOpen, setDiscountOpen] = useState(false);
+  const [lineDiscountFor, setLineDiscountFor] = useState<CartLine | null>(null);
+  const baseTotals = saleTotals(lines, rates, 0, orderDiscount);
+  const tipCents = Math.round((baseTotals.subtotalCents * tipPercent) / 100);
+  const totals = saleTotals(lines, rates, tipCents, orderDiscount);
+  const hasLineDiscounts = lines.some((l) => !!l.discount);
   const money = (cents: number) => formatMoney(cents, locale);
 
   const [items, setItems] = useState<CatalogItem[]>([]);
@@ -167,6 +167,8 @@ export function RegisterScreen() {
       const resolvedTab = wanted ?? fallback;
       setActiveTab(resolvedTab);
       setLines(resolvedTab.lines);
+      setOrderDiscount(resolvedTab.orderDiscount ?? null);
+      setTipPercent(0);
     })();
     return () => {
       cancelled = true;
@@ -177,6 +179,10 @@ export function RegisterScreen() {
   // lines and they are reloaded on the next visit.
   useEffect(() => () => clear(), [clear]);
 
+  useEffect(() => {
+    if (lines.length === 0 && orderDiscount) setOrderDiscount(null);
+  }, [lines.length, orderDiscount]);
+
   // Background tab persistence is silent and debounced so the payment area
   // never flickers; the Rust terminal-tab freeze guard keeps stale writes safe.
   useEffect(() => {
@@ -184,10 +190,10 @@ export function RegisterScreen() {
     const syncSession = session;
     if (!syncSession || !tabToSync || tabToSync.status !== "open" || lines.length === 0) return;
     const handle = setTimeout(() => {
-      void syncOpenTab({ tab: tabToSync, session: syncSession, lines }).catch(() => {});
+      void syncOpenTab({ tab: tabToSync, session: syncSession, lines, orderDiscount }).catch(() => {});
     }, 500);
     return () => clearTimeout(handle);
-  }, [session, activeTab, lines]);
+  }, [session, activeTab, lines, orderDiscount]);
 
   function onSelectItem(item: CatalogItem) {
     setSelectedItem(item);
@@ -196,11 +202,16 @@ export function RegisterScreen() {
 
   function onAddItem(result: ItemDialogResult) {
     if (!selectedItem) return;
+    if (result.discount && orderDiscount) {
+      toast.error(t("discount.mutuallyExclusive"));
+      return;
+    }
     addFromCatalog(
       selectedItem,
       result.modifiers,
       result.note,
       result.quantity,
+      result.discount ?? null,
     );
     setItemDialogOpen(false);
   }
@@ -221,8 +232,11 @@ export function RegisterScreen() {
         tipCents,
         paymentType,
         rates,
+        orderDiscount,
       });
       clear();
+      setOrderDiscount(null);
+      setTipPercent(0);
       setPaymentOpen(false);
       setActiveTab(null);
       setLastSale(result.sale);
@@ -459,9 +473,27 @@ export function RegisterScreen() {
                           · {line.note}
                         </span>
                       ) : null}
+                      {line.discount ? (
+                        <span className="block truncate text-xs text-green-700">
+                          {t("discount.lineTitle")}: −{money(lineDiscountCents(line))} · {line.discount.reasonText}
+                        </span>
+                      ) : null}
                       <span className="mt-1 text-sm font-bold text-gray-800">
-                        {money(lineTotalCents(line))}
+                        {money(lineNetCents(line))}
                       </span>
+                      <button
+                        type="button"
+                        className="mt-0.5 w-fit text-[11px] font-semibold text-orange-600 hover:text-orange-700"
+                        onClick={() => {
+                          if (orderDiscount && !line.discount) {
+                            toast.error(t("discount.mutuallyExclusive"));
+                            return;
+                          }
+                          setLineDiscountFor(line);
+                        }}
+                      >
+                        {line.discount ? t("discount.lineTitle") : `+ ${t("discount.lineTitle")}`}
+                      </button>
                     </div>
                     <div className="flex h-10 shrink-0 items-center gap-1 rounded-md border border-gray-200 bg-gray-50 px-1">
                       <Button
@@ -513,18 +545,56 @@ export function RegisterScreen() {
                   key={p}
                   variant="outline"
                   size="xs"
-                  className="h-8 min-w-9 shrink-1"
-                  onClick={() =>
-                    setTipCents(Math.round((totals.subtotalCents * p) / 100))
+                  className={
+                    tipPercent === p
+                      ? "h-8 min-w-9 shrink-1 bg-orange-500 border-orange-500 text-white hover:bg-orange-600"
+                      : "h-8 min-w-9 shrink-1"
                   }
+                  onClick={() => setTipPercent(p)}
                 >
                   {p === 0 ? t("register.tipNone") : `${p}%`}
                 </Button>
               ))}
             </div>
+            <Button
+              variant="outline"
+              size="xs"
+              className="h-8 shrink-1 text-orange-600 border-orange-200 hover:bg-orange-50"
+              disabled={lines.length === 0}
+              onClick={() => {
+                if (hasLineDiscounts && !orderDiscount) {
+                  toast.error(t("discount.mutuallyExclusive"));
+                  return;
+                }
+                setDiscountOpen(true);
+              }}
+            >
+              {t("discount.orderBtn")}
+              {orderDiscount ? ` · ${orderDiscount.code}` : ""}
+            </Button>
           </div>
 
           <div className="flex flex-col gap-1 text-base">
+            {totals.discountCents > 0 ? (
+              <>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">{t("discount.grossSubtotal")}</span>
+                  <span>{money(totals.grossSubtotalCents)}</span>
+                </div>
+                {totals.lineDiscountCents > 0 ? (
+                  <div className="flex justify-between text-green-700">
+                    <span>{t("discount.lineDiscounts")}</span>
+                    <span>−{money(totals.lineDiscountCents)}</span>
+                  </div>
+                ) : null}
+                {totals.orderDiscountCents > 0 ? (
+                  <div className="flex justify-between text-green-700">
+                    <span>{t("discount.orderDiscount")}{orderDiscount ? ` (${orderDiscount.code})` : ""}</span>
+                    <span>−{money(totals.orderDiscountCents)}</span>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
             <div className="flex justify-between">
               <span className="text-muted-foreground">
                 {t("register.subtotal")}
@@ -618,6 +688,31 @@ export function RegisterScreen() {
         open={itemDialogOpen}
         onOpenChange={setItemDialogOpen}
         onAdd={onAddItem}
+        hasOrderDiscount={!!orderDiscount}
+      />
+
+      <OrderDiscountDialog
+        open={discountOpen}
+        onOpenChange={setDiscountOpen}
+        subtotalGrossCents={baseTotals.grossSubtotalCents}
+        hasLineDiscounts={hasLineDiscounts}
+        current={orderDiscount}
+        cashierStaffId={session?.staffId ?? ""}
+        onApply={(d) => setOrderDiscount(d)}
+        onRemove={() => setOrderDiscount(null)}
+      />
+
+      <LineDiscountDialog
+        open={lineDiscountFor !== null}
+        onOpenChange={(o) => !o && setLineDiscountFor(null)}
+        grossCents={lineDiscountFor ? lineTotalCents(lineDiscountFor) : 0}
+        existing={lineDiscountFor?.discount ?? null}
+        blockedByOrder={!!orderDiscount}
+        onApply={(d) => {
+          if (!lineDiscountFor) return;
+          setLines(lines.map((l) => (l.id === lineDiscountFor.id ? { ...l, discount: d } : l)));
+          setLineDiscountFor(null);
+        }}
       />
 
       <PaymentDialog

@@ -11,8 +11,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { useI18n } from "@/lib/i18n";
-import { formatMoney, sumCents } from "@/lib/money";
-import type { CatalogItem, CatalogModifier } from "@/lib/types";
+import { discountAmountCents, formatMoney, sumCents } from "@/lib/money";
+import type { CatalogItem, CatalogModifier, DiscountKind, LineDiscount } from "@/lib/types";
+import { ManagerPinPrompt } from "@/components/ManagerPinPrompt";
+import { KindValueFields, buildDiscountParts } from "@/components/DiscountDialogs";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { localizedItemName } from "./CatalogGrid";
 
@@ -20,6 +23,7 @@ export interface ItemDialogResult {
   quantity: number;
   modifiers: CatalogModifier[];
   note?: string;
+  discount?: LineDiscount | null;
 }
 
 interface ItemDialogProps {
@@ -27,22 +31,91 @@ interface ItemDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAdd: (result: ItemDialogResult) => void;
+  hasOrderDiscount?: boolean;
 }
 
-export function ItemDialog({ item, open, onOpenChange, onAdd }: ItemDialogProps) {
+export function ItemDialog({ item, open, onOpenChange, onAdd, hasOrderDiscount }: ItemDialogProps) {
   const t = useI18n((s) => s.t);
   const locale = useI18n((s) => s.locale);
   const [quantity, setQuantity] = useState(1);
   const [selectedModifiers, setSelectedModifiers] = useState<string[]>([]);
   const [note, setNote] = useState("");
+  const [discountEnabled, setDiscountEnabled] = useState(false);
+  const [discountKind, setDiscountKind] = useState<DiscountKind>("percent");
+  const [discountValue, setDiscountValue] = useState("");
+  const [discountReason, setDiscountReason] = useState("");
+  const [pinOpen, setPinOpen] = useState(false);
 
   useEffect(() => {
     if (open) {
       setQuantity(1);
       setSelectedModifiers([]);
       setNote("");
+      setDiscountEnabled(false);
+      setDiscountKind("percent");
+      setDiscountValue("");
+      setDiscountReason("");
     }
   }, [open, item]);
+
+  const discountParts = buildDiscountParts(discountKind, discountValue);
+  const discountPreviewCents = discountEnabled
+    ? discountAmountCents(
+        item
+          ? (item.priceCents +
+              sumCents(
+                item.modifiers
+                  .filter((m) => selectedModifiers.includes(m.id))
+                  .map((m) => m.priceCents),
+              )) *
+            quantity
+          : 0,
+        { kind: discountKind, percent: discountParts.percent, fixedCents: discountParts.fixedCents },
+      )
+    : 0;
+
+  function finishAdd(discount: LineDiscount | null) {
+    if (!item) return;
+    onAdd({
+      quantity,
+      modifiers: item.modifiers.filter((m) => selectedModifiers.includes(m.id)),
+      note: note.trim() ? note.trim() : undefined,
+      discount,
+    });
+  }
+
+  function handleAdd() {
+    if (!item) return;
+    if (!discountEnabled) {
+      finishAdd(null);
+      return;
+    }
+    if (hasOrderDiscount) {
+      toast.error(t("discount.mutuallyExclusive"));
+      return;
+    }
+    if (!discountReason.trim()) {
+      toast.error(t("discount.reasonRequired"));
+      return;
+    }
+    const gross =
+      (item.priceCents +
+        sumCents(item.modifiers.filter((m) => selectedModifiers.includes(m.id)).map((m) => m.priceCents))) *
+      quantity;
+    const rawOk =
+      discountKind === "percent"
+        ? (discountParts.percent ?? 0) > 0 && (discountParts.percent ?? 0) <= 50
+        : (discountParts.fixedCents ?? 0) > 0 && (discountParts.fixedCents ?? 0) <= Math.floor(gross / 2);
+    if (!rawOk || discountPreviewCents <= 0) {
+      toast.error(
+        (discountParts.percent ?? 0) > 50 || (discountParts.fixedCents ?? 0) > Math.floor(gross / 2)
+          ? t("discount.capExceeded")
+          : t("discount.invalidValue"),
+      );
+      return;
+    }
+    setPinOpen(true);
+  }
 
   const lineCents = useMemo(() => {
     if (!item) return 0;
@@ -53,6 +126,7 @@ export function ItemDialog({ item, open, onOpenChange, onAdd }: ItemDialogProps)
   if (!item) return null;
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md p-5 py-3 rounded-lg bg-white">
         <DialogHeader className="pb-2">
@@ -141,6 +215,38 @@ export function ItemDialog({ item, open, onOpenChange, onAdd }: ItemDialogProps)
               maxLength={140}
             />
           </label>
+
+          <Separator />
+          <div className="flex flex-col gap-2">
+            <label className={`flex items-center gap-2 text-sm font-medium ${hasOrderDiscount ? "opacity-50" : ""}`}>
+              <input
+                type="checkbox"
+                checked={discountEnabled}
+                disabled={!!hasOrderDiscount}
+                onChange={(e) => setDiscountEnabled(e.target.checked)}
+                className="h-4 w-4 rounded accent-orange-500"
+              />
+              {t("discount.lineToggle")}
+            </label>
+            {hasOrderDiscount ? (
+              <p className="text-xs text-amber-600">{t("discount.mutuallyExclusive")}</p>
+            ) : null}
+            {discountEnabled ? (
+              <>
+                <KindValueFields kind={discountKind} setKind={setDiscountKind} value={discountValue} setValue={setDiscountValue} />
+                <Input
+                  value={discountReason}
+                  onChange={(e) => setDiscountReason(e.target.value)}
+                  placeholder={t("discount.reasonPlaceholder")}
+                  className="h-11"
+                  maxLength={140}
+                />
+                {discountPreviewCents > 0 ? (
+                  <p className="text-sm text-gray-600">−{formatMoney(discountPreviewCents, locale)}</p>
+                ) : null}
+              </>
+            ) : null}
+          </div>
         </div>
 
         <DialogFooter className="gap-2 sm:justify-between">
@@ -149,20 +255,28 @@ export function ItemDialog({ item, open, onOpenChange, onAdd }: ItemDialogProps)
           </Button>
           <Button
             className="flex-1 py-4 rounded-xl bg-orange-500 text-white text-sm font-semibold hover:bg-orange-600 shadow-lg transition active:scale-95"
-            onClick={() =>
-              onAdd({
-                quantity,
-                modifiers: item.modifiers.filter((m) =>
-                  selectedModifiers.includes(m.id),
-                ),
-                note: note.trim() ? note.trim() : undefined,
-              })
-            }
+            onClick={handleAdd}
           >
-            {t("register.addToOrder")} · {formatMoney(lineCents, locale)}
+            {t("register.addToOrder")} · {formatMoney(lineCents - discountPreviewCents, locale)}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <ManagerPinPrompt
+      open={pinOpen}
+      onOpenChange={setPinOpen}
+      onVerified={(_pin, managerId) => {
+        setPinOpen(false);
+        finishAdd({
+          kind: discountKind,
+          percent: discountParts.percent,
+          fixedCents: discountParts.fixedCents,
+          amountCents: discountPreviewCents,
+          reasonText: discountReason.trim(),
+          appliedBy: managerId,
+        });
+      }}
+    />
+    </>
   );
 }

@@ -2,12 +2,13 @@ import { commitSale } from "@/lib/register/commitSale";
 import { pos } from "@/lib/tauri";
 import type {
   CartLine,
+  OrderDiscount,
   PaymentType,
   SaleRecord,
   TabRecord,
   TabType,
 } from "@/lib/types";
-import type { TaxRate } from "@/lib/money";
+import { lineDiscountCents, orderDiscountCentsFor, sumCents, type TaxRate } from "@/lib/money";
 import {
   MAX_TABLE_COUNT,
   MIN_TABLE_COUNT,
@@ -54,11 +55,14 @@ export function sameTabScope(tab: TabRecord, session: Session): boolean {
 }
 
 export function tabTotalCents(tab: TabRecord): number {
-  return tab.lines.reduce(
+  const gross = tab.lines.reduce(
     (total, line) =>
       total + (line.unitPriceCents + sumModifierCents(line)) * line.quantity,
     0,
   );
+  const lineDiscounts = sumCents(tab.lines.map((l) => lineDiscountCents(l)));
+  const orderAmt = lineDiscounts > 0 ? 0 : orderDiscountCentsFor(gross, tab.orderDiscount ?? null);
+  return gross - lineDiscounts - orderAmt;
 }
 
 function sumModifierCents(line: CartLine): number {
@@ -147,6 +151,7 @@ export interface SyncOpenTabInput {
   tab: TabRecord;
   session: Session;
   lines: CartLine[];
+  orderDiscount?: OrderDiscount | null;
 }
 
 export interface SyncOpenTabResult {
@@ -156,13 +161,16 @@ export interface SyncOpenTabResult {
 }
 
 export async function syncOpenTab(input: SyncOpenTabInput): Promise<SyncOpenTabResult> {
-  const { tab, session, lines } = input;
+  const { tab, session, lines, orderDiscount } = input;
   if (!isOpenTab(tab) || !sameTabScope(tab, session)) {
     return { tab, synced: false, changed: false };
   }
-  const changed = JSON.stringify(tab.lines) !== JSON.stringify(lines);
+  const nextOrderDiscount = orderDiscount !== undefined ? orderDiscount : (tab.orderDiscount ?? null);
+  const changed =
+    JSON.stringify(tab.lines) !== JSON.stringify(lines) ||
+    JSON.stringify(tab.orderDiscount ?? null) !== JSON.stringify(nextOrderDiscount);
   if (!changed) return { tab, synced: true, changed: false };
-  const saved = await pos.upsertTab({ ...tab, lines, status: "open" });
+  const saved = await pos.upsertTab({ ...tab, lines, orderDiscount: nextOrderDiscount, status: "open" });
   return { tab: saved, synced: true, changed: true };
 }
 
@@ -173,6 +181,7 @@ export interface PayTabInput {
   tipCents: number;
   paymentType: PaymentType;
   rates: TaxRate[];
+  orderDiscount?: OrderDiscount | null;
 }
 
 export interface PayTabResult {
@@ -183,12 +192,13 @@ export interface PayTabResult {
 /** Paying one tab freezes only that tab; other tabs on the same table stay
  * open and the table remains occupied until the last one is paid. */
 export async function payTab(input: PayTabInput): Promise<PayTabResult> {
-  const { tab, session, lines, tipCents, paymentType, rates } = input;
+  const { tab, session, lines, tipCents, paymentType, rates, orderDiscount } = input;
   const staffId = session.staffId;
   if (!staffId) throw new Error("no staff on session - PIN required");
   if (!isOpenTab(tab) || !sameTabScope(tab, session)) {
     throw new Error(`cannot pay tab ${tab.label} from another scope`);
   }
+  const effectiveOrderDiscount = orderDiscount !== undefined ? orderDiscount : (tab.orderDiscount ?? null);
   const sale = await commitSale({
     lines,
     tipCents,
@@ -196,10 +206,12 @@ export async function payTab(input: PayTabInput): Promise<PayTabResult> {
     session,
     rates,
     tabId: tab.id,
+    orderDiscount: effectiveOrderDiscount,
   });
   const updatedTab: TabRecord = {
     ...tab,
     lines,
+    orderDiscount: effectiveOrderDiscount,
     status: "paid",
     saleId: sale.id,
     closedAt: sale.createdAt,

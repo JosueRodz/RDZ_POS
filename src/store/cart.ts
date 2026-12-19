@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { CartLine, CatalogItem, CartLineModifier } from "@/lib/types";
+import type { CartLine, CatalogItem, CartLineModifier, LineDiscount } from "@/lib/types";
 
 interface CartState {
   lines: CartLine[];
@@ -9,6 +9,7 @@ interface CartState {
     modifiers?: CartLineModifier[],
     note?: string,
     quantity?: number,
+    discount?: LineDiscount | null,
   ) => void;
   updateQuantity: (lineId: string, quantity: number) => void;
   removeLine: (lineId: string) => void;
@@ -25,7 +26,7 @@ function newLineId(): string {
 export const useCart = create<CartState>((set) => ({
   lines: [],
   tipCents: 0,
-  addFromCatalog: (item, modifiers = [], note, quantity = 1) =>
+  addFromCatalog: (item, modifiers = [], note, quantity = 1, discount) =>
     set((state) => ({
       lines: [
         ...state.lines,
@@ -39,6 +40,7 @@ export const useCart = create<CartState>((set) => ({
           modifiers,
           note,
           fired: false,
+          discount: discount ?? null,
         },
       ],
     })),
