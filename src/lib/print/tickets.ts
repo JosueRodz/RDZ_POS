@@ -1,6 +1,6 @@
 import type { CartLine, PaymentType } from "@/lib/types";
 import type { Align, Size, TicketTemplate } from "@/lib/print/templates";
-import { centsToDecimal } from "@/lib/money";
+import { centsToDecimal, lineDiscountCents } from "@/lib/money";
 
 const money = (cents: number): string => centsToDecimal(cents).toFixed(2);
 
@@ -111,6 +111,8 @@ export interface ReceiptInput {
   paid?: boolean;
   /** Daily Summary Invoice id; printed small last when known (e.g. reprints). */
   invoiceId?: string | null;
+  /** Whole-order discount snapshot (promo/manual/staff meal), if any. */
+  orderDiscount?: { code: string; amountCents: number } | null;
 }
 
 export function receiptText(input: ReceiptInput, template: TicketTemplate): string {
@@ -126,6 +128,10 @@ export function receiptText(input: ReceiptInput, template: TicketTemplate): stri
   if (f.cashier && input.cashierName) out.push(`Cashier: ${input.cashierName}`);
   const paid = input.paid ?? true;
   if (!paid) out.push(mark("** BILL - NOT PAID **", { bold: true }));
+  const showDiscounts = f.discounts !== false;
+  const lineDiscountTotal = input.lines.reduce((s, l) => s + lineDiscountCents(l), 0);
+  const orderAmt = lineDiscountTotal > 0 ? 0 : (input.orderDiscount?.amountCents ?? 0);
+  const grossSubtotal = input.lines.reduce((s, l) => s + lineTotalCents(l), 0);
   out.push("========");
   for (const line of input.lines) {
     out.push(`${line.quantity}x ${line.name}`);
@@ -136,8 +142,16 @@ export function receiptText(input: ReceiptInput, template: TicketTemplate): stri
       out.push(`  ${line.note.trim()}`);
     }
     if (f.unitPrices) out.push(`  ${money(lineTotalCents(line))}`);
+    if (showDiscounts && line.discount) {
+      out.push(`  -${money(lineDiscountCents(line))} ${line.discount.reasonText}`);
+    }
   }
   out.push("========");
+  if (showDiscounts && (lineDiscountTotal > 0 || orderAmt > 0)) {
+    out.push(`Gross subtotal\t${money(grossSubtotal)}`);
+    if (lineDiscountTotal > 0) out.push(`Line discounts\t-${money(lineDiscountTotal)}`);
+    if (orderAmt > 0) out.push(`Discount (${input.orderDiscount?.code ?? ""})\t-${money(orderAmt)}`);
+  }
   if (f.subtotal) out.push(`Subtotal\t${money(input.subtotalCents)}`);
   if (f.taxes) {
     for (const tax of input.taxes) {
@@ -175,6 +189,8 @@ export interface ZReportData {
   expectedCashCents: number;
   countedCashCents: number;
   varianceCents: number;
+  discountCents?: number;
+  grossSalesCents?: number;
 }
 
 const PAYMENT_LABEL: Record<PaymentType, string> = {
@@ -201,7 +217,14 @@ export function zReportText(data: ZReportData, template: TicketTemplate): string
       out.push(`${PAYMENT_LABEL[method] ?? method} (${count})\t${money(amount)}`);
     }
     out.push("--------");
-    out.push(totalsMark(template, `Gross\t${money(gross)}`));
+    const showDiscounts = f.discounts !== false && (data.discountCents ?? 0) > 0;
+    if (showDiscounts) {
+      out.push(`Gross sales\t${money(data.grossSalesCents ?? gross + (data.discountCents ?? 0))}`);
+      out.push(`Discounts\t-${money(data.discountCents ?? 0)}`);
+      out.push(totalsMark(template, `Net sales\t${money(gross)}`));
+    } else {
+      out.push(totalsMark(template, `Gross\t${money(gross)}`));
+    }
   } else {
     for (const method of Object.keys(data.totalsByPayment) as PaymentType[]) {
       gross += data.totalsByPayment[method];

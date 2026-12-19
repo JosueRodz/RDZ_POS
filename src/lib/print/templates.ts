@@ -100,6 +100,7 @@ export const RECEIPT_FIELDS: FieldMeta[] = [
   { key: "total", label: "templates.field.total" },
   { key: "modifiers", label: "templates.field.modifiers" },
   { key: "notes", label: "templates.field.notes" },
+  { key: "discounts", label: "templates.field.discounts" },
 ];
 
 export const REPORT_FIELDS: FieldMeta[] = [
@@ -113,6 +114,7 @@ export const REPORT_FIELDS: FieldMeta[] = [
   { key: "variance", label: "templates.field.variance" },
   { key: "cashier", label: "templates.field.cashier" },
   { key: "invoiceId", label: "templates.field.invoiceId" },
+  { key: "discounts", label: "templates.field.discounts" },
 ];
 
 export const FIELD_KEYS: Record<TemplateKind, FieldMeta[]> = {
@@ -171,6 +173,7 @@ export const DEFAULT_TEMPLATES: Templates = {
       "total",
       "modifiers",
       "notes",
+      "discounts",
     ]),
   },
   report: {
@@ -188,6 +191,7 @@ export const DEFAULT_TEMPLATES: Templates = {
       "variance",
       "cashier",
       "invoiceId",
+      "discounts",
     ]),
   },
 };

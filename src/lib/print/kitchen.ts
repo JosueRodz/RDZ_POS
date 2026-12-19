@@ -25,6 +25,8 @@ import {
   type ReceiptInput,
   type ZReportData,
 } from "@/lib/print/tickets";
+import { orderDiscountCentsFor, subtotalCents } from "@/lib/money";
+import type { OrderDiscount } from "@/lib/types";
 
 function ticketLabel(tab: TabRecord): string {
   const number = tabTableNumber(tab);
@@ -131,6 +133,12 @@ export async function enqueueReceipt(input: ReceiptInputData): Promise<string> {
     // Present only on reprints of already-closed sales; at pay time the
     // Daily Summary Invoice does not exist yet (§5.4).
     invoiceId: link?.invoiceId ?? null,
+    orderDiscount: sale.orderDiscount
+      ? {
+          code: sale.orderDiscount.code,
+          amountCents: orderDiscountCentsFor(subtotalCents(sale.items), sale.orderDiscount),
+        }
+      : null,
   };
   return printReceipt(data, sale.id);
 }
@@ -144,6 +152,7 @@ export interface CartReceiptInput {
   tipCents: number;
   totalCents: number;
   refId?: string | null;
+  orderDiscount?: OrderDiscount | null;
 }
 
 /** Pre-payment bill / check so the customer can review the open order. */
@@ -162,6 +171,12 @@ export async function enqueueCartReceipt(input: CartReceiptInput): Promise<strin
     tipCents: input.tipCents,
     totalCents: input.totalCents,
     paid: false,
+    orderDiscount: input.orderDiscount
+      ? {
+          code: input.orderDiscount.code,
+          amountCents: orderDiscountCentsFor(subtotalCents(input.lines), input.orderDiscount),
+        }
+      : null,
   };
   return printReceipt(data, input.refId ?? null);
 }
@@ -206,6 +221,8 @@ export async function enqueueZReport(input: ZReportInput): Promise<string> {
     expectedCashCents: preview.expectedCashCents,
     countedCashCents: record.cashCountCents,
     varianceCents: record.cashCountCents - preview.expectedCashCents,
+    discountCents: preview.discountCents,
+    grossSalesCents: preview.grossSalesCents,
   };
   const job = await pos.enqueuePrintJob("zreport", zReportText(data, templates.report), record.id);
   nudgePrintWorker();

@@ -31,6 +31,30 @@ export function orderDiscountCentsFor(subtotalGrossCents: number, discount: Orde
   return discountAmountCents(subtotalGrossCents, discount);
 }
 
+/** Total discount cents on a recorded sale (line discounts win over order). */
+export function saleDiscountCents(sale: { items: CartLine[]; orderDiscount?: OrderDiscount | null }): number {
+  const lineTotal = sumCents(sale.items.map((l) => lineDiscountCents(l)));
+  if (lineTotal > 0) return lineTotal;
+  return orderDiscountCentsFor(subtotalCents(sale.items), sale.orderDiscount ?? null);
+}
+
+/** What the sale total would have been without discounts (incl. tax saved). */
+export function saleGrossTotalCents(sale: {
+  items: CartLine[];
+  orderDiscount?: OrderDiscount | null;
+  taxes: TaxLine[];
+  totalCents: number;
+}): number {
+  const discount = saleDiscountCents(sale);
+  if (discount <= 0) return sale.totalCents;
+  const taxableGross = sumCents(sale.items.filter((l) => l.taxable).map(lineTotalCents));
+  const undiscountedTax = sumCents(
+    sale.taxes.map((t) => Math.round((taxableGross * t.percentage) / 100)),
+  );
+  const actualTax = sumCents(sale.taxes.map((t) => t.amountCents));
+  return sale.totalCents + discount + Math.max(0, undiscountedTax - actualTax);
+}
+
 export interface TaxRate {
   name: string;
   percentage: number;

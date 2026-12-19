@@ -369,6 +369,12 @@ export function CloseoutScreen() {
                 <span>Card {money(preview.totalsByPayment.card)}</span>
                 <span>ATH {money(preview.totalsByPayment.ath_movil)}</span>
               </div>
+              {preview.discountCents > 0 ? (
+                <div className="flex justify-between text-xs text-green-700">
+                  <span>{t("discount.orderDiscount")}s</span>
+                  <span>−{money(preview.discountCents)}</span>
+                </div>
+              ) : null}
               {(preview.deductionsByPayment.cash > 0 ||
                 preview.deductionsByPayment.card > 0 ||
                 preview.deductionsByPayment.ath_movil > 0) ? (

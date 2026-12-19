@@ -291,6 +291,7 @@ export function RegisterScreen() {
         tipCents,
         totalCents: totals.totalCents,
         refId: activeTab?.id ?? null,
+        orderDiscount,
       });
       toast.success(t("register.billQueued"));
     } catch (err) {

@@ -26,6 +26,7 @@ import {
   purchasesBySupplier,
   topWasted,
 } from "@/lib/reports/costs";
+import { aggregateDiscounts } from "@/lib/reports/discounts";
 import { buildOrderList } from "@/lib/inventory/order";
 import { theoreticalUsage } from "@/lib/inventory/recipe";
 import { salesToRows, toCsvContent } from "@/lib/reports/csv";
@@ -516,6 +517,7 @@ export function ReportsScreen() {
     () => aggregateStaff(filteredSales, staffNames),
     [filteredSales, staffNames],
   );
+  const discountSummary = useMemo(() => aggregateDiscounts(filteredSales), [filteredSales]);
   const stockById = useMemo(() => Object.fromEntries(stockItems.map((i) => [i.id, i])), [stockItems]);
   const searchedSales = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1231,6 +1233,43 @@ export function ReportsScreen() {
                 </div>
               )}
             </div>
+          </div>
+
+          <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <h2 className="text-lg font-bold text-gray-900">{t("reports.discountsTitle")}</h2>
+              <span className="text-lg font-bold text-gray-900">
+                {discountSummary.totalCents > 0 ? `−${money(discountSummary.totalCents)}` : money(0)}
+              </span>
+            </div>
+            {discountSummary.totalCents === 0 ? (
+              <EmptyPanel label={t("reports.discountsEmpty")} />
+            ) : (
+              <div className="grid md:grid-cols-2 gap-6">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">{t("reports.discountsByReason")}</h3>
+                  <div className="divide-y divide-gray-100">
+                    {discountSummary.byReason.map((b) => (
+                      <div key={b.key} className="flex items-center justify-between py-2 text-sm">
+                        <span className="text-gray-700 truncate">{b.label} <span className="text-gray-400">×{b.count}</span></span>
+                        <span className="font-bold text-gray-900 shrink-0">−{money(b.amountCents)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">{t("reports.discountsByStaff")}</h3>
+                  <div className="divide-y divide-gray-100">
+                    {discountSummary.byStaff.map((b) => (
+                      <div key={b.key} className="flex items-center justify-between py-2 text-sm">
+                        <span className="text-gray-700 truncate">{staffNames.get(b.key) ?? b.label} <span className="text-gray-400">×{b.count}</span></span>
+                        <span className="font-bold text-gray-900 shrink-0">−{money(b.amountCents)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">

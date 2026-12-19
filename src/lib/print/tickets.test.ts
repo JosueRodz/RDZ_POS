@@ -161,6 +161,83 @@ describe("receiptText", () => {
   });
 });
 
+describe("discounts on tickets", () => {
+  it("receipt shows line discount reason and gross/net subtotal", () => {
+    const text = receiptText(
+      {
+        storeName: "RDZ Diner",
+        dateLabel: "11/6/2026",
+        timeLabel: "7:00 PM",
+        cashierName: "Ana",
+        paymentLabel: "Cash",
+        lines: [
+          line({
+            name: "Coffee",
+            unitPriceCents: 1000,
+            discount: { kind: "percent", percent: 10, amountCents: 100, reasonText: "remake", appliedBy: "mgr1" },
+          }),
+        ],
+        subtotalCents: 900,
+        taxes: [],
+        tipCents: 0,
+        totalCents: 900,
+      },
+      DEFAULT_TEMPLATES.receipt,
+    );
+    expect(text).toContain("-1.00 remake");
+    expect(text).toContain("Gross subtotal\t10.00");
+    expect(text).toContain("Line discounts\t-1.00");
+    expect(text).toContain("Subtotal\t9.00");
+  });
+
+  it("receipt shows order discount code before tax", () => {
+    const text = receiptText(
+      {
+        storeName: "RDZ Diner",
+        dateLabel: "11/6/2026",
+        timeLabel: "7:00 PM",
+        cashierName: "Ana",
+        paymentLabel: "Cash",
+        lines: [line({ name: "Coffee", unitPriceCents: 1000 })],
+        subtotalCents: 900,
+        taxes: [],
+        tipCents: 0,
+        totalCents: 900,
+        orderDiscount: { code: "VERANO10", amountCents: 100 },
+      },
+      DEFAULT_TEMPLATES.receipt,
+    );
+    expect(text).toContain("Discount (VERANO10)\t-1.00");
+  });
+
+  it("Z shows gross sales, discounts and net sales", () => {
+    const text = zReportText(
+      {
+        storeName: "RDZ Diner",
+        businessDate: "2026-11-05",
+        terminalId: "term-1",
+        cashierName: "Ana",
+        salesCount: 1,
+        reversalCount: 0,
+        totalsByPayment: { cash: 9000, card: 0, ath_movil: 0 },
+        paymentCounts: { cash: 1 },
+        taxes: [],
+        tipCents: 0,
+        deductionsByPayment: { cash: 0, card: 0, ath_movil: 0 },
+        expectedCashCents: 9000,
+        countedCashCents: 9000,
+        varianceCents: 0,
+        discountCents: 1000,
+        grossSalesCents: 10000,
+      },
+      DEFAULT_TEMPLATES.report,
+    );
+    expect(text).toContain("Gross sales\t100.00");
+    expect(text).toContain("Discounts\t-10.00");
+    expect(text).toContain("Net sales\t90.00");
+  });
+});
+
 describe("zReportText", () => {
   it("renders the full daily summary with cashier name, not id", () => {
     const text = zReportText(

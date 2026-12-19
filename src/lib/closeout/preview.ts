@@ -1,5 +1,5 @@
 import type { PaymentType, ReversalRecord, SaleRecord } from "@/lib/types";
-import { centsToDecimal } from "@/lib/money";
+import { centsToDecimal, saleDiscountCents, saleGrossTotalCents } from "@/lib/money";
 
 export const PAYMENT_METHODS: PaymentType[] = ["cash", "card", "ath_movil"];
 
@@ -57,6 +57,8 @@ export interface CloseoutPreview {
   /** Refunds/payouts against the day's sales, per payment method. */
   deductionsByPayment: Record<PaymentType, number>;
   grossTotalCents: number;
+  discountCents: number;
+  grossSalesCents: number;
   expectedCashCents: number;
   countedCents: number | null;
   varianceCents: number | null;
@@ -111,6 +113,8 @@ export function computePreview(input: CloseoutPreviewInput): CloseoutPreview {
       (sum, method) => sum + totalsByPayment[method],
       0,
     ),
+    discountCents: daySales.reduce((s, sale) => s + saleDiscountCents(sale), 0),
+    grossSalesCents: daySales.reduce((s, sale) => s + saleGrossTotalCents(sale), 0),
     expectedCashCents,
     countedCents: input.countedCents,
     varianceCents,
@@ -124,6 +128,8 @@ export interface DayAggregate {
   paymentCounts: Partial<Record<PaymentType, number>>;
   taxes: { name: string; percentage: number; amountCents: number }[];
   tipCents: number;
+  discountCents: number;
+  grossSalesCents: number;
 }
 
 /** Aggregate a day's sales into counts, tax components, and tips for the
@@ -148,7 +154,14 @@ export function aggregateDay(
       else taxAgg.set(key, { name: tax.name, percentage: tax.percentage, amountCents: tax.amountCents });
     }
   }
-  return { sales: daySales, paymentCounts, taxes: [...taxAgg.values()], tipCents };
+  return {
+    sales: daySales,
+    paymentCounts,
+    taxes: [...taxAgg.values()],
+    tipCents,
+    discountCents: daySales.reduce((s, sale) => s + saleDiscountCents(sale), 0),
+    grossSalesCents: daySales.reduce((s, sale) => s + saleGrossTotalCents(sale), 0),
+  };
 }
 
 
@@ -197,6 +210,7 @@ export interface DailyInvoiceDraft {
   taxAmount: number;
   taxes: InvoiceTax[];
   tip: number;
+  discountTotal: number;
   totalAmount: number;
   status: "paid";
   notes: string;
@@ -298,6 +312,7 @@ export function buildDailyInvoiceDraft(
     taxAmount: centsToDecimal(taxAmountCents),
     taxes,
     tip: centsToDecimal(tipCents),
+    discountTotal: centsToDecimal(sales.reduce((s, sale) => s + saleDiscountCents(sale), 0)),
     totalAmount: centsToDecimal(subtotalCents + taxAmountCents),
     status: "paid",
     notes: `Daily summary - ${sales.length} sale(s)`,
