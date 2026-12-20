@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod devdata;
 pub mod categories;
 pub mod closeouts;
 pub mod files;

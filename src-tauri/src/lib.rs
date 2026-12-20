@@ -52,6 +52,8 @@ pub fn run() {
             commands::staff::delete_staff,
             commands::staff::purge_dev_staff,
             commands::staff::verify_pin,
+            commands::devdata::wipe_dev_data,
+            commands::devdata::has_dev_data,
             commands::invoice_links::put_invoice_link,
             commands::invoice_links::get_invoice_link,
             commands::invoice_links::list_invoiced_sale_ids,

@@ -17,7 +17,12 @@ import { startSyncWorker, stopSyncWorker } from "@/lib/sync/worker";
 import { isManagerSession, useSession } from "@/store/session";
 import { pos } from "@/lib/tauri";
 import { PrintQueueDrawer } from "@/components/PrintQueueDrawer";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+
+const REAL_SIGNIN_DONE_KEY = "realSignInDone:v1";
 
 const NAV_ITEMS: {
   to: string | null;
@@ -124,6 +129,51 @@ export function AppShell() {
   const badgeCount = failedCount + pendingCount;
   const badgeColor = failedCount > 0 ? "bg-red-500" : pendingCount > 0 ? "bg-amber-500" : "";
 
+  const [wipePromptOpen, setWipePromptOpen] = useState(false);
+  const [wiping, setWiping] = useState(false);
+
+  // First real sign-in on a terminal that previously ran dev mode: offer to
+  // wipe demo data exactly once. No dev data -> mark done silently.
+  useEffect(() => {
+    if (!session?.staffId || session.devMode) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const done = await pos.kvGet(REAL_SIGNIN_DONE_KEY).catch(() => null);
+        if (done || cancelled) return;
+        const hasDev = await pos.hasDevData().catch(() => false);
+        if (cancelled) return;
+        if (hasDev) {
+          setWipePromptOpen(true);
+        } else {
+          await pos.kvSet(REAL_SIGNIN_DONE_KEY, String(Date.now())).catch(() => undefined);
+        }
+      } catch {
+        /* non-tauri / offline: prompt next launch */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.staffId, session?.devMode]);
+
+  async function finishWipePrompt(wipe: boolean) {
+    setWiping(true);
+    try {
+      if (wipe) {
+        await pos.wipeDevData();
+        toast.success(t("devdata.wiped"));
+      }
+      await pos.kvSet(REAL_SIGNIN_DONE_KEY, String(Date.now()));
+      setWipePromptOpen(false);
+      if (wipe) window.location.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setWiping(false);
+    }
+  }
+
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-white text-gray-800">
       <aside className="h-full w-20 shrink-0 flex flex-col items-center py-6 space-y-8 shadow-sm bg-white border-e border-gray-200 z-50">
@@ -197,6 +247,26 @@ export function AppShell() {
           <Outlet />
         </div>
         <PrintQueueDrawer open={queueOpen} onOpenChange={setQueueOpen} />
+        <Dialog open={wipePromptOpen} onOpenChange={(o) => { if (!o && !wiping) void finishWipePrompt(false); }}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>{t("devdata.title")}</DialogTitle>
+            </DialogHeader>
+            <p className="text-sm text-gray-500">{t("devdata.desc")}</p>
+            <DialogFooter className="gap-2">
+              <Button variant="outline" disabled={wiping} onClick={() => void finishWipePrompt(false)}>
+                {t("devdata.keep")}
+              </Button>
+              <Button
+                disabled={wiping}
+                onClick={() => void finishWipePrompt(true)}
+                className="bg-red-600 hover:bg-red-700 text-white font-bold disabled:opacity-50"
+              >
+                {wiping ? t("settings.saving") : t("devdata.wipe")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </main>
     </div>
   );
