@@ -3,6 +3,7 @@ import {
   BarChart3,
   BookOpenCheck,
   ClipboardList,
+  LogOut,
   Printer,
   Settings,
   ShoppingCart,
@@ -10,19 +11,31 @@ import {
   Undo2,
   Users,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n, type DictKey } from "@/lib/i18n";
 import { startPrintWorker, stopPrintWorker } from "@/lib/print/worker";
 import { startSyncWorker, stopSyncWorker } from "@/lib/sync/worker";
 import { isManagerSession, useSession } from "@/store/session";
 import { pos } from "@/lib/tauri";
+import { flushRegisteredTabSync, hasOpenDialog, shouldLock } from "@/lib/idle";
 import { PrintQueueDrawer } from "@/components/PrintQueueDrawer";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import sidebarLogoUrl from "@/assets/rdz-fork-logo.png";
 
 const REAL_SIGNIN_DONE_KEY = "realSignInDone:v1";
+
+function staffInitials(name: string | null | undefined): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return parts
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("");
+}
 
 const NAV_ITEMS: {
   to: string | null;
@@ -82,6 +95,71 @@ const NAV_ITEMS: {
   },
 ];
 
+const ACTIVITY_EVENTS = ["pointermove", "pointerdown", "keydown", "touchstart", "wheel"] as const;
+
+/**
+ * 60s inactivity lock (fixed, per design doc). Any pointer/key/touch/wheel
+ * activity resets the clock. While a dialog/select/drawer is open the lock
+ * defers (active flows finish in the background); before locking, the open
+ * tab sync is flushed so the in-progress order survives on its tab.
+ */
+function useIdleLock(hasStaff: boolean) {
+  const lockStaff = useSession((s) => s.lockStaff);
+  const lastActivityRef = useRef(Date.now());
+  const lockingRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasStaff) return;
+    lastActivityRef.current = Date.now();
+    lockingRef.current = false;
+    const bump = () => {
+      lastActivityRef.current = Date.now();
+    };
+    for (const event of ACTIVITY_EVENTS) {
+      window.addEventListener(event, bump, { passive: true });
+    }
+    const check = () => {
+      if (lockingRef.current) return;
+      if (
+        !shouldLock({
+          now: Date.now(),
+          lastActivityAt: lastActivityRef.current,
+          hasOpenDialog: hasOpenDialog(),
+          hasStaff: true,
+        })
+      ) {
+        return;
+      }
+      lockingRef.current = true;
+      void (async () => {
+        try {
+          await flushRegisteredTabSync();
+          // Re-check: activity or a dialog may have intervened during flush.
+          if (
+            shouldLock({
+              now: Date.now(),
+              lastActivityAt: lastActivityRef.current,
+              hasOpenDialog: hasOpenDialog(),
+              hasStaff: true,
+            })
+          ) {
+            lockStaff();
+          }
+        } finally {
+          lockingRef.current = false;
+        }
+      })();
+    };
+    const id = window.setInterval(check, 1000);
+    return () => {
+      window.clearInterval(id);
+      for (const event of ACTIVITY_EVENTS) {
+        window.removeEventListener(event, bump);
+      }
+    };
+  }, [hasStaff, lockStaff]);
+}
+
 export function AppShell() {
   const t = useI18n((s) => s.t);
   const session = useSession((s) => s.session);
@@ -89,6 +167,29 @@ export function AppShell() {
   const companyId = session?.companyId ?? null;
   const manager = isManagerSession(session);
   const navItems = NAV_ITEMS.filter((item) => !item.managerOnly || manager);
+
+  useIdleLock(Boolean(session?.staffId));
+
+  const lockStaff = useSession((s) => s.lockStaff);
+  const [logOffOpen, setLogOffOpen] = useState(false);
+  const [loggingOff, setLoggingOff] = useState(false);
+  const staffDisplayName = session?.staffName?.trim() ?? "";
+  const staffRoleLabel = session?.staffRole
+    ? t(session.staffRole === "manager" ? "staff.manager" : "staff.cashier")
+    : null;
+
+  async function onLogOff() {
+    if (loggingOff) return;
+    setLoggingOff(true);
+    try {
+      // Save the in-progress check to its tab first (same flush as idle lock).
+      await flushRegisteredTabSync();
+      setLogOffOpen(false);
+      lockStaff();
+    } finally {
+      setLoggingOff(false);
+    }
+  }
 
   useEffect(() => {
     if (!companyId || devMode) return;
@@ -179,7 +280,7 @@ export function AppShell() {
       <aside className="h-full w-20 shrink-0 flex flex-col items-center py-6 space-y-8 shadow-sm bg-white border-e border-gray-200 z-50">
         <div className="mb-4 px-2">
           <img
-            src="/rdz-fork-logo.png"
+            src={sidebarLogoUrl}
             alt="RDZ POS"
             className="h-16 w-16 object-cover"
           />
@@ -227,7 +328,27 @@ export function AppShell() {
         </nav>
       </aside>
       <main className="flex-1 flex flex-col overflow-hidden bg-white">
-        <div className="h-10 shrink-0 border-b border-gray-200 bg-white flex items-center justify-end px-4">
+        <div className="h-10 shrink-0 border-b border-gray-200 bg-white flex items-center justify-end gap-2 px-4">
+          {session?.staffId ? (
+            <button
+              type="button"
+              onClick={() => setLogOffOpen(true)}
+              title={t("common.currentUser", { name: staffDisplayName || t("common.logOff") })}
+              aria-label={t("common.currentUser", { name: staffDisplayName || t("common.logOff") })}
+              className="flex items-center gap-2 h-8 pl-1 pr-2.5 rounded-full bg-gray-100 hover:bg-orange-50 text-gray-700 hover:text-orange-600 transition"
+            >
+              <span className="w-6 h-6 rounded-full bg-orange-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                {staffInitials(staffDisplayName)}
+              </span>
+              {staffDisplayName ? (
+                <span className="text-xs font-semibold max-w-[140px] truncate">{staffDisplayName}</span>
+              ) : null}
+              {staffRoleLabel ? (
+                <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400">{staffRoleLabel}</span>
+              ) : null}
+              <LogOut className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => setQueueOpen(true)}
@@ -247,6 +368,15 @@ export function AppShell() {
           <Outlet />
         </div>
         <PrintQueueDrawer open={queueOpen} onOpenChange={setQueueOpen} />
+        <ConfirmDialog
+          open={logOffOpen}
+          title={t("common.logOffTitle", { name: staffDisplayName || t("common.logOff") })}
+          description={t("common.logOffDesc")}
+          confirmLabel={t("common.logOff")}
+          pending={loggingOff}
+          onOpenChange={setLogOffOpen}
+          onConfirm={() => void onLogOff()}
+        />
         <Dialog open={wipePromptOpen} onOpenChange={(o) => { if (!o && !wiping) void finishWipePrompt(false); }}>
           <DialogContent className="max-w-md">
             <DialogHeader>

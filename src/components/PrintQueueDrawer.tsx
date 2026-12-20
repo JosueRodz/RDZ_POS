@@ -46,7 +46,7 @@ export function PrintQueueDrawer({ open, onOpenChange }: { open: boolean; onOpen
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div className="fixed inset-0 z-50 flex justify-end" data-idle-block="true">
       <div className="absolute inset-0 bg-black/30" onClick={() => onOpenChange(false)} />
       <div className="relative w-[380px] max-w-[90vw] h-full bg-white shadow-xl flex flex-col">
         <div className="p-4 border-b flex items-center justify-between">

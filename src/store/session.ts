@@ -30,6 +30,8 @@ interface SessionState {
     staffRole?: StaffRole | null,
   ) => void;
   setTableCount: (value: unknown) => void;
+  /** Lock to the staff PIN screen: keep the company session, clear staff identity. */
+  lockStaff: () => void;
   clearSession: () => void;
 }
 
@@ -64,6 +66,12 @@ export const useSession = create<SessionState>((set) => ({
     set((state) =>
       state.session
         ? { session: { ...state.session, tableCount: clampTableCount(value) } }
+        : state,
+    ),
+  lockStaff: () =>
+    set((state) =>
+      state.session
+        ? { session: { ...state.session, staffId: null, staffName: null, staffRole: null } }
         : state,
     ),
   clearSession: () => set({ session: null }),

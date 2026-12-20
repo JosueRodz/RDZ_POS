@@ -7,6 +7,7 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  RotateCw,
   Settings,
   Table as TableIcon,
   Trash2,
@@ -37,6 +38,7 @@ import { fetchClients, type ClientOption } from "@/lib/firebase/profile";
 import { LOCKED_CURRENCY } from "@/lib/settings/model";
 import { isTauri, pos } from "@/lib/tauri";
 import { UpdaterSection } from "@/components/UpdaterSection";
+import { relaunchApp } from "@/lib/updater";
 import { nudgePrintWorker } from "@/lib/print/worker";
 import { persistTableCount } from "@/lib/session/bootstrap";
 import { useSync } from "@/store/sync";
@@ -1037,6 +1039,8 @@ function SystemSection({ onDirtyChange, onRegisterSave }: SectionProps) {
   const t = useI18n((s) => s.t);
   const [backendDirty, setBackendDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [restartOpen, setRestartOpen] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const backendSaveRef = useRef<RegisterSaveFn | null>(null);
 
   const registerBackend = useCallback((fn: RegisterSaveFn | null) => {
@@ -1066,6 +1070,23 @@ function SystemSection({ onDirtyChange, onRegisterSave }: SectionProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  async function onRestartApp() {
+    if (restarting) return;
+    if (!isTauri()) {
+      toast.error(t("settings.desktopOnly"));
+      return;
+    }
+    setRestarting(true);
+    try {
+      // Full process relaunch (same mechanism as updater install).
+      await relaunchApp();
+    } catch (err) {
+      setRestarting(false);
+      setRestartOpen(false);
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   return (
     <div className="space-y-6">
       <ConnectionSummaryCard />
@@ -1094,7 +1115,28 @@ function SystemSection({ onDirtyChange, onRegisterSave }: SectionProps) {
       <div className="pt-2">
         <h2 className="text-sm font-bold uppercase tracking-wider text-gray-400 mb-3">{t("settings.sessionActions")}</h2>
         <AccountSection />
+        <div className="mt-4 flex items-center gap-3 flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={restarting}
+            onClick={() => setRestartOpen(true)}
+            className="h-auto px-4 py-2 rounded-lg font-bold flex items-center gap-2"
+          >
+            <RotateCw className="w-4 h-4" /> {t("settings.restartApp")}
+          </Button>
+          {backendDirty ? <span className="text-xs font-medium text-amber-600">{t("settings.unsaved")}</span> : null}
+        </div>
       </div>
+      <ConfirmDialog
+        open={restartOpen}
+        title={t("settings.restartConfirmTitle")}
+        description={t(backendDirty ? "settings.restartConfirmDescDirty" : "settings.restartConfirmDesc")}
+        confirmLabel={t("settings.restartApp")}
+        pending={restarting}
+        onOpenChange={setRestartOpen}
+        onConfirm={() => void onRestartApp()}
+      />
     </div>
   );
 }

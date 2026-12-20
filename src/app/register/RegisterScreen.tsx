@@ -33,6 +33,7 @@ import {
   tableNumberFromLabel,
 } from "@/lib/register/tabs";
 import { loadCategoriesWithSeed } from "@/lib/register/categories";
+import { registerTabFlush } from "@/lib/idle";
 import {
   enqueueCartReceipt,
   enqueueKitchenTicket,
@@ -147,6 +148,29 @@ export function RegisterScreen() {
   // saves) must not reload the cart over an in-progress order.
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  // Latest cart state for the idle-lock flush (shell reads via idle registry).
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const orderDiscountRef = useRef(orderDiscount);
+  orderDiscountRef.current = orderDiscount;
+
+  // Idle lock: persist the in-progress check to its tab before staff clears.
+  useEffect(() => {
+    registerTabFlush(async () => {
+      const tab = activeTabRef.current;
+      const current = sessionRef.current;
+      if (!current || !tab || tab.status !== "open" || linesRef.current.length === 0) return;
+      await syncOpenTab({
+        tab,
+        session: current,
+        lines: linesRef.current,
+        orderDiscount: orderDiscountRef.current,
+      }).catch(() => {});
+    });
+    return () => registerTabFlush(null);
+  }, []);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
