@@ -24,10 +24,10 @@ afterEach(() => {
 });
 
 describe("config resolution order", () => {
-  it("is unconfigured with neither connector nor env", () => {
-    expect(resolveConfig()).toBeNull();
-    expect(configSource()).toBeNull();
-    expect(firebaseConfigured()).toBe(false);
+  it("falls back to baked Easy2Bill production with neither connector nor env", () => {
+    expect(configSource()).toBe("baked");
+    expect(resolveConfig().projectId).toBe("easybill-6cb8a");
+    expect(firebaseConfigured()).toBe(true);
   });
 
   it("uses build-time env config when no connector is applied", () => {

@@ -2,17 +2,19 @@ import { useEffect, useState, type ReactNode } from "react";
 import { applyConnectorConfig, firebaseConfigured } from "@/lib/firebase/config";
 import { getAuthInstance, watchTerminalAuth } from "@/lib/firebase/auth";
 import { loadConnector } from "@/lib/connector/persist";
-import { restoreSession, startDevSession, startTerminalSession } from "@/lib/session/bootstrap";
+import { restoreSession, startTerminalSession } from "@/lib/session/bootstrap";
 import { useSession } from "@/store/session";
 import { LoginScreen } from "./LoginScreen";
 import { useI18n } from "@/lib/i18n";
 
 /**
  * Boot sequence:
- * 1. restore session from kv (staffId always cleared — PIN required per launch)
- * 2. non-dev sessions must still match a live Firebase auth user
- * 3. no session + Firebase configured → silent sign-in if auth persisted
- * 4. otherwise seed the offline session; LoginScreen requires profile + PIN
+ * 1. restore session from kv (staffId always cleared — PIN required per launch);
+ *    stored dev sessions are invalidated and forced to account sign-in
+ * 2. restored sessions must still match a live Firebase auth user
+ * 3. no session + Firebase configured (always, via baked production) → silent
+ *    sign-in if a persisted Easy2Bill user exists, else account screen.
+ *    The app never falls back to a seeded dev session.
  */
 export function SessionGate({ children }: { children: ReactNode }) {
   const t = useI18n((s) => s.t);
@@ -31,11 +33,6 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
       const restored = await restoreSession();
       if (cancelled) return;
-
-      if (restored?.devMode) {
-        setReady(true);
-        return;
-      }
 
       if (restored) {
         const auth = getAuthInstance();
@@ -76,7 +73,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
         return;
       }
 
-      await startDevSession();
+      // No fallback session: LoginScreen shows the Easy2Bill account step.
       if (!cancelled) setReady(true);
     })();
 

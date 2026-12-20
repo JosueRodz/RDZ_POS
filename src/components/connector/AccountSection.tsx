@@ -89,7 +89,7 @@ export function AccountSection() {
           <span className="font-bold text-gray-800">
             {configSource() === "connector"
               ? t("connector.savedConnector")
-              : configSource() === "env"
+              : configSource() === "env" || configSource() === "baked"
                 ? t("connector.buildConfig")
                 : t("connector.notConfigured")}
           </span>

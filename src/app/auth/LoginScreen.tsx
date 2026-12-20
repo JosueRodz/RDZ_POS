@@ -3,12 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { MIN_PIN_LENGTH, PinPad } from "./StaffGateScreen";
 import { AccountSection } from "@/components/connector/AccountSection";
-import { BackendFormCard } from "@/components/connector/BackendFormCard";
 import { useI18n } from "@/lib/i18n";
 import { usePinKeyboard } from "@/lib/hooks/usePinKeyboard";
-import { firebaseConfigured } from "@/lib/firebase/config";
 import { pos } from "@/lib/tauri";
-import { startDevSession } from "@/lib/session/bootstrap";
 import { type StaffRecord } from "@/lib/types";
 import { useSession } from "@/store/session";
 
@@ -18,7 +15,7 @@ type LoginPhase =
   | { step: "setup"; staff: StaffRecord }
   | { step: "confirm"; staff: StaffRecord; firstPin: string };
 
-type WizardStep = "backend" | "account" | "staff";
+type WizardStep = "account" | "staff";
 
 export function LoginScreen() {
   const t = useI18n((s) => s.t);
@@ -30,32 +27,17 @@ export function LoginScreen() {
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const configured = firebaseConfigured();
   const [wizardStep, setWizardStep] = useState<WizardStep>(
-    session ? "staff" : configured ? "account" : "backend",
+    session ? "staff" : "account",
   );
 
   useEffect(() => {
-    if (session) {
-      setWizardStep("staff");
-      return;
-    }
-    setWizardStep(configured ? "account" : "backend");
-  }, [session, configured]);
-
-  async function ensureSession(): Promise<void> {
-    if (!useSession.getState().session) await startDevSession();
-  }
+    setWizardStep(session ? "staff" : "account");
+  }, [session]);
 
   const loadStaff = useCallback(async () => {
     const all = await pos.listStaff();
-    let active = all.filter((s) => s.active);
-    if (active.length === 0 && !useSession.getState().session) {
-      await startDevSession();
-      const seeded = await pos.listStaff();
-      active = seeded.filter((s) => s.active);
-    }
-    setStaffList(active);
+    setStaffList(all.filter((s) => s.active));
   }, []);
 
   useEffect(() => {
@@ -73,7 +55,6 @@ export function LoginScreen() {
     if (phase.step === "verify") {
       const ok = await pos.verifyPin(phase.staff.id, pin);
       if (ok) {
-        await ensureSession();
         setStaff(phase.staff.id, phase.staff.name, phase.staff.role);
         navigate("/tabs", { replace: true });
       } else {
@@ -100,7 +81,6 @@ export function LoginScreen() {
         return;
       }
       await pos.setStaffPin(phase.staff.id, pin);
-      await ensureSession();
       setStaff(phase.staff.id, phase.staff.name, phase.staff.role);
       navigate("/tabs", { replace: true });
     }
@@ -270,33 +250,6 @@ export function LoginScreen() {
     );
   }
 
-  if (wizardStep === "backend") {
-    return loginShell(
-      loginForm(
-        <>
-          <div className="text-center">
-            <span className="mb-1 block text-lg font-bold text-gray-900">
-              Connect to Easy2Bill
-            </span>
-            <p className="text-sm text-gray-400">
-              Enter the backend project id to link this terminal, or continue
-              offline and connect later from Settings.
-            </p>
-          </div>
-          <BackendFormCard />
-          <Button
-            variant="outline"
-            className="h-auto w-full py-3 rounded-xl text-gray-600"
-            onClick={() => void startDevSession()}
-          >
-            Continue offline (dev mode)
-          </Button>
-        </>,
-        true,
-      ),
-    );
-  }
-
   if (wizardStep === "account") {
     return loginShell(
       loginForm(
@@ -311,13 +264,6 @@ export function LoginScreen() {
             </p>
           </div>
           <AccountSection />
-          <Button
-            variant="outline"
-            className="h-auto w-full py-3 rounded-xl text-gray-600"
-            onClick={() => void startDevSession()}
-          >
-            Continue offline (dev mode)
-          </Button>
         </>,
         true,
       ),

@@ -34,8 +34,22 @@ function envConfig(): ResolvedFirebaseConfig | null {
   };
 }
 
-/** Resolution order: saved connector -> build-time env -> unconfigured. */
-export function resolveConfig(): ResolvedFirebaseConfig | null {
+/**
+ * Built-in Easy2Bill production config (public Firebase web config — verified
+ * against https://easybill-6cb8a.firebaseapp.com/__/firebase/init.json).
+ * Packaged terminals always resolve a project, so first-run only needs the
+ * Easy2Bill account email + password. Saved connectors (Settings → System →
+ * Advanced) and build-time env still override it for staging/emulator/other.
+ */
+export const BAKED_PRODUCTION_CONFIG: ResolvedFirebaseConfig = {
+  apiKey: "AIzaSyBRzCvMAZUHbOKsiedtmOYP0xKj4pVE5j4",
+  authDomain: "easybill-6cb8a.firebaseapp.com",
+  projectId: "easybill-6cb8a",
+  appId: "1:71362460465:web:3e89d802f8dc0b01480e10",
+};
+
+/** Resolution order: saved connector -> build-time env -> baked production. */
+export function resolveConfig(): ResolvedFirebaseConfig {
   if (connectorConfig) {
     return {
       apiKey: connectorConfig.apiKey,
@@ -44,13 +58,13 @@ export function resolveConfig(): ResolvedFirebaseConfig | null {
       appId: connectorConfig.appId,
     };
   }
-  return envConfig();
+  return envConfig() ?? BAKED_PRODUCTION_CONFIG;
 }
 
-export function configSource(): "connector" | "env" | null {
+export function configSource(): "connector" | "env" | "baked" {
   if (connectorConfig) return "connector";
   if (envConfig()) return "env";
-  return null;
+  return "baked";
 }
 
 export function firebaseConfigured(): boolean {

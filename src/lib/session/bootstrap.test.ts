@@ -110,17 +110,19 @@ describe("restoreSession", () => {
     expect(await restoreSession()).toBeNull();
   });
 
-  it("restamps scope from kv but never restores staffId", async () => {
+  it("invalidates stored dev sessions (real-account-only enforcement)", async () => {
     await startDevSession();
+    const terminalId = kv.get("terminalId");
     useSession.getState().setStaff("dev-manager", "Ana (Manager)");
     useSession.getState().clearSession();
 
     const restored = await restoreSession();
-    expect(restored).not.toBeNull();
-    expect(restored!.devMode).toBe(true);
-    expect(restored!.terminalId).toMatch(/^term-/);
-    expect(restored!.staffId).toBeNull();
-    expect(restored!.taxes.length).toBeGreaterThan(0);
+    expect(restored).toBeNull();
+    expect(kv.get("companyId")).toBeUndefined();
+    expect(kv.get("userId")).toBeUndefined();
+    expect(kv.get("devMode")).toBeUndefined();
+    // Terminal identity survives so the real sign-in reuses the same ids.
+    expect(kv.get("terminalId")).toBe(terminalId);
   });
 });
 

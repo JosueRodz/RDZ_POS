@@ -43,7 +43,7 @@ export function ConnectionSummaryCard() {
             <span className="font-bold text-gray-800">
               {source === "connector"
                 ? `${t("connector.savedConnector")} · ${appliedConfig?.projectId}`
-                : source === "env"
+                : source === "env" || source === "baked"
                   ? `${t("connector.buildConfig")} · ${appliedConfig?.projectId}`
                   : t("connector.notConfigured")}
             </span>
@@ -51,7 +51,7 @@ export function ConnectionSummaryCard() {
           <div className="flex items-center justify-between gap-3">
             <span className="text-gray-500">{t("connector.environment")}</span>
             <span className="font-bold text-gray-800 capitalize">
-              {applied?.environment ?? "--"}
+              {applied?.environment ?? (source === "baked" ? "production" : "--")}
             </span>
           </div>
           <div className="flex items-center justify-between gap-3">

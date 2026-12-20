@@ -175,6 +175,20 @@ export async function restoreSession(): Promise<Session | null> {
     ]);
   if (!companyId || !userId || !terminalId || !locationId) return null;
 
+  // Enforce real-account-only: stored dev sessions are invalidated on launch
+  // (the app is unusable without an Easy2Bill sign-in). Terminal/location ids
+  // and tableCount are kept; the wipe-or-keep prompt runs after real sign-in.
+  if (devMode === "1") {
+    await Promise.all([
+      pos.kvDelete(KV.companyId),
+      pos.kvDelete(KV.userId),
+      pos.kvDelete(KV.devMode),
+      pos.kvDelete(KV.companyName),
+      pos.kvDelete(KV.taxes),
+    ]);
+    return null;
+  }
+
   let taxes: TaxRate[] = DEFAULT_IVU_RATES;
   if (taxesJson) {
     try {
