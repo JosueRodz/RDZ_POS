@@ -256,3 +256,48 @@ export function zReportText(data: ZReportData, template: TicketTemplate): string
   out.push(...footerLines(template));
   return out.join("\n");
 }
+
+export interface RefundSlipInput {
+  storeName: string;
+  dateLabel: string;
+  timeLabel: string;
+  cashierName: string;
+  saleId: string;
+  amountCents: number;
+  subtotalCents: number;
+  taxCents: number;
+  tipCents: number;
+  reasonLabel: string;
+  note?: string | null;
+}
+
+export function refundSlipText(input: RefundSlipInput, template?: TicketTemplate): string {
+  const out: string[] = [];
+  if (input.storeName) {
+    out.push(
+      template
+        ? mark(`== ${input.storeName} ==`, { align: template.headerAlign, size: "double" })
+        : `== ${input.storeName} ==`,
+    );
+  }
+  if (template) out.push(...headerLines(template));
+  out.push(mark("** REFUND **", { bold: true, size: "double" }));
+  const meta = [input.dateLabel, input.timeLabel].filter(Boolean).join("  ");
+  if (meta) out.push(meta);
+  if (input.cashierName) out.push(`Cashier: ${input.cashierName}`);
+  out.push(`Sale\t${input.saleId.slice(0, 8)}`);
+  out.push("========");
+  out.push(`Subtotal\t${money(input.subtotalCents)}`);
+  out.push(`Tax\t${money(input.taxCents)}`);
+  if (input.tipCents > 0) out.push(`Tip\t${money(input.tipCents)}`);
+  out.push("--------");
+  out.push(
+    template
+      ? totalsMark(template, `REFUND TOTAL\t${money(input.amountCents)}`)
+      : `REFUND TOTAL\t${money(input.amountCents)}`,
+  );
+  out.push(`Reason\t${input.reasonLabel}`);
+  if (input.note?.trim()) out.push(input.note.trim());
+  if (template) out.push(...footerLines(template));
+  return out.join("\n");
+}

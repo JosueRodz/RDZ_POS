@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw, Undo2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { Plus, Printer, RefreshCw, Undo2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format/date";
 import { formatMoney } from "@/lib/money";
 import { pos } from "@/lib/tauri";
 import { useI18n, type DictKey } from "@/lib/i18n";
 import { useSettings } from "@/store/settings";
+import { useSession } from "@/store/session";
+import { RefundDialog, REFUND_REASON_LABELS } from "@/components/RefundDialog";
+import { isRefundReasonCode } from "@/lib/refunds";
+import { enqueueRefundSlip } from "@/lib/print/kitchen";
 import type { ReversalRecord, ReversalType } from "@/lib/types";
 
 type ReversalFilter = "all" | ReversalType;
@@ -35,10 +41,32 @@ export function ReversalsScreen() {
   const t = useI18n((s) => s.t);
   const locale = useI18n((s) => s.locale);
   const settings = useSettings((s) => s.settings);
+  const session = useSession((s) => s.session);
+  const location = useLocation();
   const money = (cents: number) => formatMoney(cents, locale);
   const [records, setRecords] = useState<ReversalRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<ReversalFilter>("all");
+  const [refundOpen, setRefundOpen] = useState(false);
+  const preselectRef = useRef<string | null>(null);
+  const preselectedSaleId = (location.state as { refundSaleId?: string } | null)?.refundSaleId ?? null;
+
+  useEffect(() => {
+    if (preselectedSaleId && preselectRef.current !== preselectedSaleId) {
+      preselectRef.current = preselectedSaleId;
+      setRefundOpen(true);
+    }
+  }, [preselectedSaleId]);
+
+  async function printSlip(record: ReversalRecord) {
+    const label = isRefundReasonCode(record.reason) ? t(REFUND_REASON_LABELS[record.reason]) : (record.reason ?? "");
+    try {
+      await enqueueRefundSlip(record, session?.companyName ?? "", label);
+      toast.success(t("settings.jobRequeued"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -84,14 +112,22 @@ export function ReversalsScreen() {
             </span>
           </h1>
         </div>
-        <Button
-          variant="ghost"
-          title={t("common.refresh")}
-          onClick={() => void load()}
-          className="p-2 hover:bg-gray-100 rounded-full"
-        >
-          <RefreshCw className={`w-5 h-5 ${loading ? "animate-spin" : ""}`} />
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={() => setRefundOpen(true)}
+            className="h-auto bg-orange-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-orange-600 transition shadow-md flex items-center gap-2"
+          >
+            <Plus className="w-4 h-4" /> {t("refunds.newRefund")}
+          </Button>
+          <Button
+            variant="ghost"
+            title={t("common.refresh")}
+            onClick={() => void load()}
+            className="p-2 hover:bg-gray-100 rounded-full"
+          >
+            <RefreshCw className={`w-5 h-5 ${loading ? "animate-spin" : ""}`} />
+          </Button>
+        </div>
       </header>
 
       <div className="flex-1 overflow-y-auto p-6 bg-gray-50">
@@ -132,7 +168,10 @@ export function ReversalsScreen() {
                       </span>
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-gray-800 truncate">
-                          {record.reason || (record.saleId ? t("reversals.saleReversal") : t("reversals.tabVoid"))}
+                          {record.type === "refund" && isRefundReasonCode(record.reason)
+                            ? t(REFUND_REASON_LABELS[record.reason])
+                            : record.reason || (record.saleId ? t("reversals.saleReversal") : t("reversals.tabVoid"))}
+                          {record.note ? ` · ${record.note}` : ""}
                         </div>
                         <div className="text-xs text-gray-400 mt-0.5">
                           {formatDateTime(record.createdAt, settings.dateFormat, locale)}
@@ -144,9 +183,22 @@ export function ReversalsScreen() {
                         </div>
                       </div>
                     </div>
-                    <span className="shrink-0 text-sm font-bold text-red-600">
-                      -{money(record.amountCents)}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {record.type === "refund" ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title={t("refunds.printSlip")}
+                          onClick={() => void printSlip(record)}
+                          className="h-8 px-2 text-gray-500 hover:text-orange-600"
+                        >
+                          <Printer className="w-4 h-4" />
+                        </Button>
+                      ) : null}
+                      <span className="text-sm font-bold text-red-600">
+                        -{money(record.amountCents)}
+                      </span>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -157,6 +209,14 @@ export function ReversalsScreen() {
             {t("reversals.appendOnlyNote")}
           </p>
         </div>
+
+        <RefundDialog
+          open={refundOpen}
+          onOpenChange={setRefundOpen}
+          reversals={records}
+          preselectedSaleId={preselectedSaleId}
+          onIssued={() => void load()}
+        />
       </div>
     </div>
   );

@@ -20,6 +20,7 @@ import { aggregateDay, computePreview } from "@/lib/closeout/preview";
 import {
   kitchenTicketText,
   receiptText,
+  refundSlipText,
   unfiredLines,
   zReportText,
   type ReceiptInput,
@@ -225,6 +226,37 @@ export async function enqueueZReport(input: ZReportInput): Promise<string> {
     grossSalesCents: preview.grossSalesCents,
   };
   const job = await pos.enqueuePrintJob("zreport", zReportText(data, templates.report), record.id);
+  nudgePrintWorker();
+  return job.id;
+}
+
+export async function enqueueRefundSlip(
+  record: ReversalRecord,
+  storeName: string,
+  reasonLabel: string,
+): Promise<string> {
+  const [templates, cashierName] = await Promise.all([
+    loadTemplates(),
+    resolveStaffName(record.staffId),
+  ]);
+  const body = refundSlipText(
+    {
+      storeName,
+      dateLabel: new Date(record.createdAt).toLocaleDateString(),
+      timeLabel: timeLabel(record.createdAt),
+      cashierName,
+      saleId: record.saleId ?? "",
+      amountCents: record.amountCents,
+      subtotalCents: record.subtotalCents ?? record.amountCents,
+      taxCents: record.taxCents ?? 0,
+      tipCents: record.tipCents ?? 0,
+      reasonLabel,
+      note: record.note,
+    },
+    templates.receipt,
+  );
+  const text = templates.receipt.logo ? `\u0001RDZ-LOGO\u0001\n${body}` : body;
+  const job = await pos.enqueuePrintJob("receipt", text, record.id);
   nudgePrintWorker();
   return job.id;
 }

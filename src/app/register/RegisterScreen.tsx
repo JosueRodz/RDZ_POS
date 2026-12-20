@@ -638,6 +638,13 @@ export function RegisterScreen() {
                   <ReceiptText className="w-3.5 h-3.5" /> Print receipt
                 </Button>
                 <Button
+                  variant="outline"
+                  className="h-auto px-3 py-1.5 rounded-lg text-xs font-bold text-orange-700 border-orange-200 bg-white hover:bg-orange-50 flex items-center gap-1.5"
+                  onClick={() => navigate("/reversals", { state: { refundSaleId: lastSale.id } })}
+                >
+                  {t("refunds.newRefund")}
+                </Button>
+                <Button
                   variant="ghost"
                   className="h-auto px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 hover:bg-white"
                   onClick={() => setLastSale(null)}

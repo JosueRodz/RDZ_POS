@@ -7,6 +7,7 @@ import {
   Settings,
   ShoppingCart,
   Table,
+  Undo2,
   Users,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -54,6 +55,12 @@ const NAV_ITEMS: {
     icon: BookOpenCheck,
     title: "Close Register",
     labelKey: "nav.closeout",
+  },
+  {
+    to: "/reversals",
+    icon: Undo2,
+    title: "Reversals",
+    labelKey: "nav.reversals",
   },
   {
     to: "/staff",

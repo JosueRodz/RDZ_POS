@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -384,6 +385,7 @@ function createDemoSales(): SaleRecord[] {
 }
 
 export function ReportsScreen() {
+  const navigate = useNavigate();
   const locale = useI18n((s) => s.locale);
   const t = useI18n((s) => s.t);
   const session = useSession((s) => s.session);
@@ -1363,16 +1365,26 @@ export function ReportsScreen() {
                                 </span>
                               )}
                               {isRealSale ? (
-                                <Button
-                                  variant="outline"
-                                  disabled={receiptBusy === sale.id}
-                                  onClick={() => void onPrintReceipt(sale)}
-                                  className="h-auto rounded-lg border-gray-200 px-2 py-1 text-[10px] font-bold text-gray-600 hover:bg-gray-50 flex items-center gap-1"
-                                  title={t("reports.printReceipt")}
-                                >
-                                  <ReceiptText className="w-3.5 h-3.5" />
-                                  {receiptBusy === sale.id ? "..." : t("reports.receipt")}
-                                </Button>
+                                <>
+                                  <Button
+                                    variant="outline"
+                                    disabled={receiptBusy === sale.id}
+                                    onClick={() => void onPrintReceipt(sale)}
+                                    className="h-auto rounded-lg border-gray-200 px-2 py-1 text-[10px] font-bold text-gray-600 hover:bg-gray-50 flex items-center gap-1"
+                                    title={t("reports.printReceipt")}
+                                  >
+                                    <ReceiptText className="w-3.5 h-3.5" />
+                                    {receiptBusy === sale.id ? "..." : t("reports.receipt")}
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    onClick={() => navigate("/reversals", { state: { refundSaleId: sale.id } })}
+                                    className="h-auto rounded-lg border-gray-200 px-2 py-1 text-[10px] font-bold text-orange-600 hover:bg-orange-50 flex items-center gap-1"
+                                    title={t("refunds.newRefund")}
+                                  >
+                                    {t("refunds.newRefund")}
+                                  </Button>
+                                </>
                               ) : null}
                             </div>
                           </td>
