@@ -122,7 +122,7 @@ export function AppShell() {
       <aside className="h-full w-20 shrink-0 flex flex-col items-center py-6 space-y-8 shadow-sm bg-white border-e border-gray-200 z-50">
         <div className="mb-4 px-2">
           <img
-            src="/rdz-pos-monogram.webp"
+            src="/rdz-pos-logo.png"
             alt="RDZ POS"
             className="w-10 h-10 rounded-lg object-cover shadow-md"
           />
