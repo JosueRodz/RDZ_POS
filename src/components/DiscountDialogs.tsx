@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ManagerPinPrompt } from "@/components/ManagerPinPrompt";
 import { useI18n } from "@/lib/i18n";
@@ -235,11 +235,11 @@ export function OrderDiscountDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-h-[92dvh] max-w-md overflow-y-auto p-4">
           <DialogHeader>
             <DialogTitle>{t("discount.title")}</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4">
+          <div className="space-y-2">
             {current ? (
               <div className="flex items-center justify-between gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm">
                 <span className="min-w-0 truncate">
@@ -321,12 +321,12 @@ export function OrderDiscountDialog({
                 </Button>
               </div>
             ) : null}
+            <div className="flex justify-end pt-1">
+              <Button variant="ghost" onClick={() => onOpenChange(false)}>
+                {t("common.close")}
+              </Button>
+            </div>
           </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => onOpenChange(false)}>
-              {t("common.close")}
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
       <ManagerPinPrompt
@@ -410,23 +410,25 @@ export function LineDiscountDialog({ open, onOpenChange, grossCents, existing, b
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-h-[92dvh] max-w-md overflow-y-auto p-4">
           <DialogHeader>
             <DialogTitle>{t("discount.lineTitle")}</DialogTitle>
           </DialogHeader>
-          <div className="space-y-3">
+          <div className="space-y-2">
             {blockedByOrder ? <p className="text-xs font-medium text-amber-600">{t("discount.mutuallyExclusive")}</p> : null}
-            <KindValueFields kind={kind} setKind={setKind} value={value} setValue={setValue} />
-            {previewAmt > 0 ? (
-              <p className="text-sm text-gray-600">
-                −{formatMoney(previewAmt, locale)}
-              </p>
-            ) : null}
+            <div className="flex items-center gap-2">
+              <KindValueFields kind={kind} setKind={setKind} value={value} setValue={setValue} />
+              {previewAmt > 0 ? (
+                <span className="shrink-0 text-sm font-semibold text-green-700">
+                  −{formatMoney(previewAmt, locale)}
+                </span>
+              ) : null}
+            </div>
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">{t("discount.reason")}</label>
-              <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("discount.reasonPlaceholder")} className="h-11" maxLength={140} />
+              <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("discount.reasonPlaceholder")} className="h-10" maxLength={140} />
             </div>
-            <div className="flex gap-2">
+            <div className="flex gap-2 pt-1">
               <Button className="flex-1 bg-orange-500 hover:bg-orange-600 text-white font-bold" disabled={blockedByOrder} onClick={requestApply}>
                 {t("discount.apply")}
               </Button>
@@ -435,13 +437,11 @@ export function LineDiscountDialog({ open, onOpenChange, grossCents, existing, b
                   {t("discount.remove")}
                 </Button>
               ) : null}
+              <Button variant="ghost" onClick={() => onOpenChange(false)}>
+                {t("common.close")}
+              </Button>
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => onOpenChange(false)}>
-              {t("common.close")}
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
       <ManagerPinPrompt
