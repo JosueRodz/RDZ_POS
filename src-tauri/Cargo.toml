@@ -1,6 +1,6 @@
 [package]
 name = "rdz-pos"
-version = "0.2.1"
+version = "0.3.0"
 description = "RDZ POS - local-first Tauri register for the Easy2Bill platform"
 authors = ["RDZ"]
 edition = "2024"
