@@ -9,7 +9,7 @@ import { cacheCloudCompanyProfile, loadSettings } from "@/lib/settings/persist";
 import { stopSyncWorker } from "@/lib/sync/worker";
 import { pos } from "@/lib/tauri";
 import type { StaffRole } from "@/lib/types";
-import { useSession, type Session, DEFAULT_TABLE_COUNT, clampTableCount, TABLE_COUNT_KEY } from "@/store/session";
+import { useSession, type Session, clampTableCount, TABLE_COUNT_KEY } from "@/store/session";
 
 const KV = {
   companyId: "companyId",
@@ -84,7 +84,7 @@ export async function startTerminalSession(uid: string): Promise<Session> {
     devMode: false,
     companyName: company?.name ?? null,
     taxes: company?.taxes?.length ? company.taxes : DEFAULT_IVU_RATES,
-    tableCount: DEFAULT_TABLE_COUNT,
+    tableCount: parseTableCount(await pos.kvGet(TABLE_COUNT_KEY)),
   };
   await persistSession(session);
   await syncRoster(session.companyId);
@@ -109,7 +109,7 @@ export async function startDevSession(): Promise<Session> {
     devMode: true,
     companyName: "Dev Restaurant",
     taxes: DEFAULT_IVU_RATES,
-    tableCount: DEFAULT_TABLE_COUNT,
+    tableCount: parseTableCount(await pos.kvGet(TABLE_COUNT_KEY)),
   };
   await persistSession(session);
   await seedDevStaff();

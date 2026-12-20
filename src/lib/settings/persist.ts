@@ -1,5 +1,5 @@
 import { pos } from "@/lib/tauri";
-import { useSession } from "@/store/session";
+import { TABLE_COUNT_KEY, useSession } from "@/store/session";
 import { useSettings } from "@/store/settings";
 import type { CompanyProfile } from "@/lib/firebase/profile";
 import {
@@ -53,12 +53,17 @@ export async function loadSettings(): Promise<void> {
     }
   }
   if (session) {
-    sessionState.setTableCount(settings.tableCount);
+    // Settings are the source of truth for tableCount. Spread the saved value
+    // into the session object itself — a separate setTableCount() call followed
+    // by setSession({...staleSession}) used to clobber it back to the old count.
     sessionState.setSession({
       ...session,
       companyName: profile.name || session.companyName,
       taxes: settings.taxes,
+      tableCount: settings.tableCount,
     });
+    // Reconcile the kv mirror so restoreSession reads the same value.
+    await pos.kvSet(TABLE_COUNT_KEY, String(settings.tableCount)).catch(() => undefined);
   }
 }
 
@@ -74,10 +79,14 @@ export async function saveOperationalSettings(
   useSettings.getState().setSettings(settings);
   useSettings.getState().markSaved(updatedAt);
   const sessionState = useSession.getState();
-  sessionState.setTableCount(settings.tableCount);
   if (sessionState.session) {
-    sessionState.setSession({ ...sessionState.session, taxes: settings.taxes });
+    sessionState.setSession({
+      ...sessionState.session,
+      taxes: settings.taxes,
+      tableCount: settings.tableCount,
+    });
   }
+  await pos.kvSet(TABLE_COUNT_KEY, String(settings.tableCount));
   return settings;
 }
 
