@@ -124,7 +124,7 @@ export function AppShell() {
           <img
             src="/rdz-cafe-logo.png"
             alt="RDZ POS"
-            className="h-16 w-16 rounded-xl object-cover shadow-md"
+            className="h-16 w-16 object-cover"
           />
         </div>
 
