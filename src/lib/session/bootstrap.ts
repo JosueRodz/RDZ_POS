@@ -26,6 +26,34 @@ function parseTableCount(value: string | null): number {
   return clampTableCount(Number(value));
 }
 
+export const DELETED_STAFF_KEY = "deletedStaffIds:v1";
+
+/** Local-only staff deletions: ids suppressed so the next roster sync does not
+ * resurrect them (deletion itself is local by design). */
+export async function rememberDeletedStaffId(id: string): Promise<void> {
+  const raw = await pos.kvGet(DELETED_STAFF_KEY).catch(() => null);
+  let ids: string[] = [];
+  try {
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    if (Array.isArray(parsed)) ids = parsed.filter((x): x is string => typeof x === "string");
+  } catch {
+    ids = [];
+  }
+  if (!ids.includes(id)) {
+    await pos.kvSet(DELETED_STAFF_KEY, JSON.stringify([...ids, id]));
+  }
+}
+
+async function loadDeletedStaffIds(): Promise<Set<string>> {
+  const raw = await pos.kvGet(DELETED_STAFF_KEY).catch(() => null);
+  try {
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
 export async function persistTableCount(value: unknown): Promise<void> {
   const tableCount = clampTableCount(value);
   await pos.kvSet(TABLE_COUNT_KEY, String(tableCount));
@@ -88,6 +116,8 @@ export async function startTerminalSession(uid: string): Promise<Session> {
   };
   await persistSession(session);
   await syncRoster(session.companyId);
+  // Real sign-in supersedes any legacy seeded demo staff on this terminal.
+  await pos.purgeDevStaff().catch(() => 0);
   useSession.getState().setSession(session);
   await loadSettings();
   if (company) await cacheCloudCompanyProfile(company);
@@ -143,7 +173,8 @@ async function seedDevStaff(): Promise<void> {
  * per terminal. Offline-safe: failures leave the local roster usable. */
 export async function syncRoster(companyId: string): Promise<number> {
   try {
-    const roster = await fetchStaffRoster(companyId);
+    const suppressed = await loadDeletedStaffIds();
+    const roster = (await fetchStaffRoster(companyId)).filter((m) => !suppressed.has(m.id));
     await pos.applyStaffRoster(
       roster.map((member) => ({
         id: member.id,

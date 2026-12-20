@@ -49,6 +49,8 @@ pub fn run() {
             commands::staff::set_staff_pin,
             commands::staff::apply_staff_roster,
             commands::staff::list_staff,
+            commands::staff::delete_staff,
+            commands::staff::purge_dev_staff,
             commands::staff::verify_pin,
             commands::invoice_links::put_invoice_link,
             commands::invoice_links::get_invoice_link,

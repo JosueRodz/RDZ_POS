@@ -237,6 +237,59 @@ pub fn apply_staff_roster(
     apply_staff_roster_conn(&conn, &roster)
 }
 
+/// Local-only staff deletion (no outbox tombstone by design): the row is
+/// removed on this terminal. Past sales keep their staffId; name resolution
+/// falls back gracefully. Guards: cannot delete yourself or the last active
+/// manager.
+pub fn delete_staff_conn(conn: &Connection, id: &str, current_staff_id: &str) -> Result<(), String> {
+    if id.trim().is_empty() {
+        return Err("Staff id is required".into());
+    }
+    if id == current_staff_id {
+        return Err("You cannot delete your own staff record".into());
+    }
+    let existing: Option<(String, bool)> = conn
+        .query_row(
+            "SELECT role, active FROM staff WHERE id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let Some((role, active)) = existing else {
+        return Err("Staff member not found".into());
+    };
+    if role == "manager" && active && active_managers_excluding(conn, id)? == 0 {
+        return Err("At least one active manager is required".into());
+    }
+    conn.execute("DELETE FROM staff WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Remove the legacy seeded demo staff (dev-manager/dev-cashier) unconditionally.
+/// Called on first real sign-in; guards in delete_staff_conn would otherwise
+/// block removing the seeded manager when the real roster has no manager yet.
+pub fn purge_dev_staff_conn(conn: &Connection) -> Result<usize, String> {
+    conn.execute(
+        "DELETE FROM staff WHERE id IN ('dev-manager', 'dev-cashier')",
+        [],
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn purge_dev_staff(state: State<'_, DbState>) -> Result<usize, String> {
+    let conn = super::lock_conn(&state)?;
+    purge_dev_staff_conn(&conn)
+}
+
+#[tauri::command]
+pub fn delete_staff(state: State<'_, DbState>, id: String, current_staff_id: String) -> Result<(), String> {
+    let conn = super::lock_conn(&state)?;
+    delete_staff_conn(&conn, &id, &current_staff_id)
+}
+
 #[tauri::command]
 pub fn list_staff(state: State<'_, DbState>) -> Result<Vec<StaffRecord>, String> {
     let conn = super::lock_conn(&state)?;
@@ -471,6 +524,28 @@ mod tests {
         assert!(updated.pin_set);
         assert!(verify_pin_conn(&conn, &staff.id, "4321").unwrap());
         assert!(super::super::outbox::pending_conn(&conn, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn delete_staff_guards_self_and_last_manager() {
+        let conn = test_conn();
+        let mgr = save_staff_conn(
+            &conn,
+            &StaffUpsert { id: Some("m1".into()), name: "Ana".into(), pin: Some("1234".into()), role: "manager".into(), active: true },
+        )
+        .unwrap();
+        let cash = upsert(&conn, "Beto", Some("2345"));
+        // cannot delete self
+        assert!(delete_staff_conn(&conn, &mgr.id, &mgr.id).is_err());
+        // cannot delete last active manager
+        assert!(delete_staff_conn(&conn, &mgr.id, &cash.id).is_err());
+        // delete cashier works and is local-only (no outbox)
+        conn.execute("DELETE FROM outbox", []).unwrap();
+        delete_staff_conn(&conn, &cash.id, &mgr.id).unwrap();
+        assert!(!list_staff_conn(&conn).unwrap().iter().any(|s| s.id == cash.id));
+        assert!(super::super::outbox::pending_conn(&conn, 10).unwrap().is_empty());
+        // unknown id errors
+        assert!(delete_staff_conn(&conn, "nope", &mgr.id).is_err());
     }
 
     #[test]

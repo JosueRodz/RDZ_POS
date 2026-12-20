@@ -47,6 +47,9 @@ export const pos = {
   applyStaffRoster: (roster: StaffUpsert[]) =>
     invoke<number>("apply_staff_roster", { roster }),
   verifyPin: (staffId: string, pin: string) => invoke<boolean>("verify_pin", { staffId, pin }),
+  deleteStaff: (id: string, currentStaffId: string) =>
+    invoke<void>("delete_staff", { id, currentStaffId }),
+  purgeDevStaff: () => invoke<number>("purge_dev_staff"),
 
   createSale: (sale: SaleRecord) => invoke<SaleRecord>("create_sale", { sale }),
   getSale: (id: string) => invoke<SaleRecord | null>("get_sale", { id }),

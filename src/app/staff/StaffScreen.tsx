@@ -11,6 +11,7 @@ import {
   Power,
   RefreshCw,
   Search,
+  Trash2,
   UserCheck,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -28,6 +29,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { pos } from "@/lib/tauri";
 import { useSession } from "@/store/session";
+import { rememberDeletedStaffId } from "@/lib/session/bootstrap";
 import type { StaffRecord, StaffRole } from "@/lib/types";
 
 type Filter = "all" | "active" | "inactive";
@@ -101,6 +103,8 @@ export function StaffScreen() {
     active: boolean;
   } | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<StaffRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const session = useSession((state) => state.session);
 
   const load = useCallback(async () => {
@@ -189,6 +193,22 @@ export function StaffScreen() {
       setFormError(String(err));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function submitDelete() {
+    if (!deleteTarget || !session?.staffId) return;
+    setDeleting(true);
+    try {
+      await pos.deleteStaff(deleteTarget.id, session.staffId);
+      await rememberDeletedStaffId(deleteTarget.id);
+      toast.success(t("staff.deleted"));
+      setDeleteTarget(null);
+      await load();
+    } catch (err) {
+      toast.error(String(err));
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -386,6 +406,15 @@ export function StaffScreen() {
                               <UserCheck className="w-4 h-4" />
                             </Button>
                           )}
+                          <Button
+                            variant="ghost"
+                            title={member.id === session?.staffId ? t("staff.cannotDeleteSelf") : t("staff.delete")}
+                            disabled={member.id === session?.staffId}
+                            onClick={() => setDeleteTarget(member)}
+                            className="p-1.5 hover:bg-red-100 rounded text-gray-500 hover:text-red-600 transition disabled:opacity-30"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -519,6 +548,23 @@ export function StaffScreen() {
           if (!open && !confirming) setConfirm(null);
         }}
         onConfirm={() => void submitStatusChange()}
+      />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={t("staff.deleteStaff")}
+        description={
+          deleteTarget
+            ? t("staff.deleteStaffDesc", { name: deleteTarget.name })
+            : undefined
+        }
+        confirmLabel={t("staff.delete")}
+        destructive
+        pending={deleting}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
+        }}
+        onConfirm={() => void submitDelete()}
       />
     </div>
   );
