@@ -23,6 +23,9 @@ export function LoginScreen() {
   const session = useSession((s) => s.session);
   const setStaff = useSession((s) => s.setStaff);
   const [staff, setStaffList] = useState<StaffRecord[]>([]);
+  const [staffLoaded, setStaffLoaded] = useState(false);
+  const [fmName, setFmName] = useState("");
+  const [fmCreating, setFmCreating] = useState(false);
   const [phase, setPhase] = useState<LoginPhase>({ step: "select" });
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -36,9 +39,36 @@ export function LoginScreen() {
   }, [session]);
 
   const loadStaff = useCallback(async () => {
-    const all = await pos.listStaff();
-    setStaffList(all.filter((s) => s.active));
+    try {
+      const all = await pos.listStaff();
+      setStaffList(all.filter((s) => s.active));
+    } finally {
+      setStaffLoaded(true);
+    }
   }, []);
+
+  async function createFirstManager() {
+    const name = fmName.trim();
+    if (!name || fmCreating) return;
+    setFmCreating(true);
+    try {
+      const created = await pos.upsertStaff({
+        id: null,
+        name,
+        role: "manager",
+        active: true,
+        pin: null,
+      });
+      setStaffList((prev) => [...prev, created]);
+      setError(null);
+      setPin("");
+      setPhase({ step: "setup", staff: created });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setFmCreating(false);
+    }
+  }
 
   useEffect(() => {
     if (wizardStep !== "staff") return;
@@ -264,6 +294,39 @@ export function LoginScreen() {
             </p>
           </div>
           <AccountSection />
+        </>,
+        true,
+      ),
+    );
+  }
+
+  if (phase.step === "select" && staffLoaded && staff.length === 0 && session && !session.devMode) {
+    return loginShell(
+      loginForm(
+        <>
+          <div className="text-center">
+            <span className="mb-1 block text-lg font-bold text-gray-900">{t("login.firstManagerTitle")}</span>
+            <p className="text-sm text-gray-400">{t("login.firstManagerDesc")}</p>
+          </div>
+          <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
+            {t("login.managerName")}
+            <input
+              autoFocus
+              type="text"
+              value={fmName}
+              onChange={(e) => setFmName(e.target.value)}
+              className="h-11 w-full px-3 rounded-lg border border-gray-200 bg-gray-50 focus:bg-white focus:border-orange-300 outline-none"
+              maxLength={60}
+            />
+          </label>
+          {error ? <p className="text-center text-sm font-medium text-destructive">{error}</p> : null}
+          <Button
+            className="h-auto w-full bg-orange-500 hover:bg-orange-600 text-white py-3 rounded-xl font-bold shadow-lg shadow-orange-200/40 disabled:opacity-50"
+            disabled={!fmName.trim() || fmCreating}
+            onClick={() => void createFirstManager()}
+          >
+            {t("login.createManager")}
+          </Button>
         </>,
         true,
       ),
