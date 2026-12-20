@@ -218,6 +218,10 @@ pub fn void_tab_conn(
         terminal_id: tab.terminal_id.clone(),
         location_id: tab.location_id.clone(),
         created_at: closed_at,
+        subtotal_cents: None,
+        tax_cents: None,
+        tip_cents: None,
+        note: None,
     };
     insert_reversal_conn(&tx, &reversal)?;
     tx.commit().map_err(|e| e.to_string())?;

@@ -82,10 +82,13 @@ export interface SaleRecord {
 
 export type ReversalType = "void" | "refund" | "payout";
 
+export type RefundReasonCode = "wrong_order" | "quality" | "duplicate_charge" | "complaint" | "other";
+
 export interface ReversalRecord {
   id: string;
   saleId?: string;
   type: ReversalType;
+  /** For refunds: a RefundReasonCode. For voids: free-text void reason. */
   reason?: string;
   amountCents: number;
   companyId: string;
@@ -94,6 +97,11 @@ export interface ReversalRecord {
   terminalId: string;
   locationId: string;
   createdAt: string;
+  /** Refund breakdown (server-computed pro-rata; null for voids/payouts). */
+  subtotalCents?: number | null;
+  taxCents?: number | null;
+  tipCents?: number | null;
+  note?: string | null;
 }
 
 export type TabStatus = "open" | "paid" | "voided" | "cancelled";

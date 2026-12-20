@@ -116,6 +116,14 @@ pub struct ReversalRecord {
     pub terminal_id: String,
     pub location_id: String,
     pub created_at: String,
+    #[serde(default)]
+    pub subtotal_cents: Option<i64>,
+    #[serde(default)]
+    pub tax_cents: Option<i64>,
+    #[serde(default)]
+    pub tip_cents: Option<i64>,
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
