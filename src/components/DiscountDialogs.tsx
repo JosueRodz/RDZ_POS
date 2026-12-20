@@ -33,8 +33,8 @@ export function KindValueFields({
 }) {
   const t = useI18n((s) => s.t);
   return (
-    <div className="flex items-center gap-2">
-      <div className="flex gap-1">
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex shrink-0 gap-1">
         <Button
           type="button"
           size="sm"
@@ -59,7 +59,7 @@ export function KindValueFields({
         onChange={(e) => setValue(e.target.value)}
         inputMode="decimal"
         placeholder={kind === "percent" ? "10" : "5.00"}
-        className="h-10 w-28"
+        className="h-10 min-w-0 flex-1 sm:flex-none sm:w-28"
         aria-label={t("discount.value")}
       />
     </div>
@@ -241,8 +241,8 @@ export function OrderDiscountDialog({
           </DialogHeader>
           <div className="space-y-4">
             {current ? (
-              <div className="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm">
-                <span>
+              <div className="flex items-center justify-between gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm">
+                <span className="min-w-0 truncate">
                   {t("discount.current")}: <b>{current.code}</b> −{formatMoney(current.amountCents, locale)}
                 </span>
                 <Button size="sm" variant="ghost" className="text-red-600 h-7" onClick={requestRemove}>
@@ -253,7 +253,7 @@ export function OrderDiscountDialog({
             {hasLineDiscounts ? (
               <p className="text-xs font-medium text-amber-600">{t("discount.mutuallyExclusive")}</p>
             ) : null}
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {(
                 [
                   ["promo", "discount.promoTab"],
