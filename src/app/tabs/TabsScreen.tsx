@@ -7,6 +7,7 @@ import {
   CalendarClock,
   CalendarX,
   Clock,
+  GitMerge,
   Pencil,
   Plus,
   RefreshCw,
@@ -32,11 +33,15 @@ import {
   cancelTab,
   groupTabsByTable,
   isOpenTab,
+  mergePreview,
+  mergeTabs,
   openTab,
   sameTabScope,
+  siblingOpenTabs,
   tabTotalCents,
   voidTab,
 } from "@/lib/register/tabs";
+import { MergeTabsDialog, type SiblingTabRow } from "@/app/register/TabActionsDialogs";
 import { pos } from "@/lib/tauri";
 import { isReservationOverdue } from "@/lib/reservations/status";
 import { useSession } from "@/store/session";
@@ -124,6 +129,8 @@ export function TabsScreen() {
   const [managerPromptOpen, setManagerPromptOpen] = useState(false);
   const [discardTarget, setDiscardTarget] = useState<TabRecord | null>(null);
   const [discardBusy, setDiscardBusy] = useState(false);
+  const [mergeSource, setMergeSource] = useState<TabRecord | null>(null);
+  const [mergeBusy, setMergeBusy] = useState(false);
 
   const [reservationDraft, setReservationDraft] = useState<ReservationDraft | null>(null);
   const [reservationConflict, setReservationConflict] = useState<string | null>(null);
@@ -257,6 +264,44 @@ export function TabsScreen() {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
       setVoidBusy(false);
+    }
+  }
+
+  const mergeRows: SiblingTabRow[] = useMemo(() => {
+    if (!mergeSource) return [];
+    const rates = session?.taxes?.length ? session.taxes : DEFAULT_IVU_RATES;
+    return siblingOpenTabs(tabs, mergeSource).map((tab) => {
+      const preview = mergePreview(mergeSource, tab, rates);
+      return {
+        tab,
+        label: tab.label,
+        guestLabel: tab.guestName ?? tab.customerName ?? tab.label,
+        totalCents: tabTotalCents(tab),
+        hasOrderDiscount: !!tab.orderDiscount,
+        previewTotalCents: preview.totalCents,
+        droppedCents: preview.droppedCents,
+      };
+    });
+  }, [mergeSource, tabs, session]);
+
+  async function confirmMerge(destinationTabId: string) {
+    if (!mergeSource || !session?.staffId || mergeBusy) return;
+    setMergeBusy(true);
+    try {
+      const result = await mergeTabs({
+        sourceTabId: mergeSource.id,
+        destinationTabId,
+        staffId: session.staffId,
+      });
+      toast.success(t("tabs.mergedInto", { label: result.destination.label }));
+      setMergeSource(null);
+      setPickerTabs(null);
+      setPickerTable(null);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMergeBusy(false);
     }
   }
 
@@ -421,25 +466,40 @@ export function TabsScreen() {
   }
 
   function tabCardActions(tab: TabRecord) {
-    if (tab.lines.length === 0) {
-      return (
-        <Button
-          variant="ghost"
-          className="h-auto px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50"
-          onClick={() => setDiscardTarget(tab)}
-        >
-          {t("tabs.discard")}
-        </Button>
-      );
-    }
+    const hasSiblings = siblingOpenTabs(tabs, tab).length > 0;
     return (
-      <Button
-        variant="ghost"
-        className="h-auto px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50"
-        onClick={() => requestVoid(tab)}
-      >
-        {t("tabs.void")}
-      </Button>
+      <div className="flex items-center gap-1 shrink-0">
+        {hasSiblings ? (
+          <Button
+            variant="ghost"
+            className="h-auto px-2 py-1 text-xs font-bold text-orange-600 hover:bg-orange-50 flex items-center gap-1"
+            onClick={() => {
+              setMergeSource(tab);
+              setPickerTabs(null);
+              setPickerTable(null);
+            }}
+          >
+            <GitMerge className="w-3.5 h-3.5" /> {t("tabs.mergeTabs")}
+          </Button>
+        ) : null}
+        {tab.lines.length === 0 ? (
+          <Button
+            variant="ghost"
+            className="h-auto px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50"
+            onClick={() => setDiscardTarget(tab)}
+          >
+            {t("tabs.discard")}
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            className="h-auto px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50"
+            onClick={() => requestVoid(tab)}
+          >
+            {t("tabs.void")}
+          </Button>
+        )}
+      </div>
     );
   }
 
@@ -733,6 +793,20 @@ export function TabsScreen() {
                     {formatTime(tab.openedAt, locale)}
                   </span>
                 </div>
+                {siblingOpenTabs(tabs, tab).length > 0 ? (
+                  <div className="mt-2">
+                    <Button
+                      variant="ghost"
+                      className="h-auto px-2 py-1 text-[11px] font-bold text-orange-600 hover:bg-orange-50 flex items-center gap-1"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setMergeSource(tab);
+                      }}
+                    >
+                      <GitMerge className="w-3.5 h-3.5" /> {t("tabs.mergeTabs")}
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>
@@ -942,6 +1016,19 @@ export function TabsScreen() {
           if (!open && !discardBusy) setDiscardTarget(null);
         }}
         onConfirm={() => void confirmDiscard()}
+      />
+
+      {/* Merge tabs */}
+      <MergeTabsDialog
+        open={mergeSource !== null}
+        onOpenChange={(open) => {
+          if (!open && !mergeBusy) setMergeSource(null);
+        }}
+        sourceLabel={mergeSource ? (mergeSource.guestName ?? mergeSource.label) : ""}
+        siblings={mergeRows}
+        money={money}
+        busy={mergeBusy}
+        onConfirm={(destinationTabId) => void confirmMerge(destinationTabId)}
       />
 
       {/* Reservation create/edit */}

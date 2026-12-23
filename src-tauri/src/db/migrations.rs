@@ -337,7 +337,11 @@ ALTER TABLE reversals ADD COLUMN tip_cents INTEGER;
 ALTER TABLE reversals ADD COLUMN note TEXT;
 "#;
 
-const MIGRATIONS: &[&str] = &[V1_SCHEMA, V2_SCHEMA, V3_SCHEMA, V4_SCHEMA, V5_SCHEMA, V6_SCHEMA, V7_SCHEMA, V8_SCHEMA, V9_SCHEMA, V10_SCHEMA, V11_SCHEMA];
+const V12_SCHEMA: &str = r#"
+ALTER TABLE tabs ADD COLUMN merged_into_tab_id TEXT;
+"#;
+
+const MIGRATIONS: &[&str] = &[V1_SCHEMA, V2_SCHEMA, V3_SCHEMA, V4_SCHEMA, V5_SCHEMA, V6_SCHEMA, V7_SCHEMA, V8_SCHEMA, V9_SCHEMA, V10_SCHEMA, V11_SCHEMA, V12_SCHEMA];
 
 pub fn run_migrations(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn
@@ -386,7 +390,7 @@ mod tests {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 11);
+        assert_eq!(version, 12);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ChefHat, Minus, Pencil, Plus, ReceiptText, RefreshCw } from "lucide-react";
+import { ArrowRightLeft, ChefHat, GitMerge, Minus, Pencil, Plus, ReceiptText, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,10 +28,16 @@ import { useSettings } from "@/store/settings";
 import { useSession } from "@/store/session";
 import {
   loadOpenTabsForSession,
+  mergePreview,
+  mergeTabs,
+  moveTabLine,
   payTab,
+  siblingOpenTabs,
   syncOpenTab,
+  tabTotalCents,
   tableNumberFromLabel,
 } from "@/lib/register/tabs";
+import { MergeTabsDialog, MoveLineDialog, type SiblingTabRow } from "./TabActionsDialogs";
 import { loadCategoriesWithSeed } from "@/lib/register/categories";
 import { registerTabFlush } from "@/lib/idle";
 import {
@@ -171,6 +177,63 @@ export function RegisterScreen() {
     });
     return () => registerTabFlush(null);
   }, []);
+
+  // Sibling open tabs on this table — move/merge destinations.
+  const [siblingTabs, setSiblingTabs] = useState<TabRecord[]>([]);
+  const [moveLine, setMoveLine] = useState<CartLine | null>(null);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeBusy, setMergeBusy] = useState(false);
+
+  const refreshSiblings = useCallback(async () => {
+    const current = sessionRef.current;
+    const active = activeTabRef.current;
+    if (!current || !active) {
+      setSiblingTabs([]);
+      return;
+    }
+    try {
+      const open = await loadOpenTabsForSession(current);
+      setSiblingTabs(siblingOpenTabs(open, active));
+    } catch {
+      setSiblingTabs([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab?.id) void refreshSiblings();
+  }, [activeTab?.id, refreshSiblings]);
+
+  const siblingRows: SiblingTabRow[] = useMemo(
+    () =>
+      siblingTabs.map((tab) => ({
+        tab,
+        label: displayTableLabel(tab.label),
+        guestLabel: tab.guestName ?? tab.customerName ?? tab.label,
+        totalCents: tabTotalCents(tab),
+        hasOrderDiscount: !!tab.orderDiscount,
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [siblingTabs, locale],
+  );
+
+  const mergeRows: SiblingTabRow[] = useMemo(() => {
+    if (!activeTab) return [];
+    const sourceForPreview: TabRecord = { ...activeTab, lines, orderDiscount };
+    return siblingTabs.map((tab) => {
+      const preview = mergePreview(sourceForPreview, tab, rates);
+      return {
+        tab,
+        label: displayTableLabel(tab.label),
+        guestLabel: tab.guestName ?? tab.customerName ?? tab.label,
+        totalCents: tabTotalCents(tab),
+        hasOrderDiscount: !!tab.orderDiscount,
+        previewTotalCents: preview.totalCents,
+        droppedCents: preview.droppedCents,
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siblingTabs, activeTab, lines, orderDiscount, rates, locale]);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -335,6 +398,55 @@ export function RegisterScreen() {
     }
   }
 
+  async function onMoveLineConfirm(destinationTabId: string, quantity: number) {
+    if (!moveLine || !session?.staffId || !activeTab || moveBusy) return;
+    setMoveBusy(true);
+    try {
+      const result = await moveTabLine({
+        sourceTabId: activeTab.id,
+        destinationTabId,
+        lineId: moveLine.id,
+        quantity,
+        staffId: session.staffId,
+      });
+      setMoveLine(null);
+      toast.success(t("tabs.moveSuccess"));
+      if (result.source.status === "cancelled") {
+        clear();
+        setOrderDiscount(null);
+        navigate("/tabs", { replace: true });
+        return;
+      }
+      setActiveTab(result.source);
+      setLines(result.source.lines);
+      setOrderDiscount(result.source.orderDiscount ?? null);
+      await refreshSiblings();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMoveBusy(false);
+    }
+  }
+
+  async function onMergeConfirm(destinationTabId: string) {
+    if (!session?.staffId || !activeTab || mergeBusy) return;
+    setMergeBusy(true);
+    try {
+      const result = await mergeTabs({
+        sourceTabId: activeTab.id,
+        destinationTabId,
+        staffId: session.staffId,
+      });
+      setMergeOpen(false);
+      toast.success(t("tabs.mergedInto", { label: displayTableLabel(result.destination.label) }));
+      navigate("/register", { state: { tabId: result.destination.id }, replace: true });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMergeBusy(false);
+    }
+  }
+
   const noteLine = lines.find((l) => l.id === noteLineId) ?? null;
 
   const tabDate = (() => {
@@ -397,14 +509,24 @@ export function RegisterScreen() {
             ) : (
               <span className="text-sm text-gray-400">{t("register.noTabLoaded")}</span>
             )}
-            <Button
-              variant="outline"
-              className="h-9 shrink-0 rounded-md px-3 text-sm font-medium whitespace-nowrap"
-              disabled={committing}
-              onClick={() => navigate("/tabs")}
-            >
-              {t("nav.tabs")}
-            </Button>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                variant="outline"
+                className="h-9 shrink-0 rounded-md px-3 text-sm font-medium whitespace-nowrap flex items-center gap-1.5"
+                disabled={!activeOpenTab || lines.length === 0 || siblingTabs.length === 0 || committing}
+                onClick={() => setMergeOpen(true)}
+              >
+                <GitMerge className="h-4 w-4" /> {t("tabs.mergeTabs")}
+              </Button>
+              <Button
+                variant="outline"
+                className="h-9 shrink-0 rounded-md px-3 text-sm font-medium whitespace-nowrap"
+                disabled={committing}
+                onClick={() => navigate("/tabs")}
+              >
+                {t("nav.tabs")}
+              </Button>
+            </div>
           </div>
           <div className="flex flex-wrap gap-2 lg:flex-row">
             <Button
@@ -521,6 +643,17 @@ export function RegisterScreen() {
                       </button>
                     </div>
                     <div className="flex h-10 shrink-0 items-center gap-1 rounded-md border border-gray-200 bg-gray-50 px-1">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        title={t("tabs.moveItem")}
+                        aria-label={t("tabs.moveItem")}
+                        disabled={siblingTabs.length === 0 || !activeOpenTab || moveBusy}
+                        className="rounded-md border-0 bg-transparent text-gray-400 hover:bg-gray-100 hover:text-orange-600 transition-colors disabled:opacity-40"
+                        onClick={() => setMoveLine(line)}
+                      >
+                        <ArrowRightLeft className="h-3.5 w-3.5" />
+                      </Button>
                       <Button
                         variant="ghost"
                         size="icon-sm"
@@ -714,6 +847,26 @@ export function RegisterScreen() {
           </div>
         </div>
       </div>
+
+      <MoveLineDialog
+        open={moveLine !== null}
+        onOpenChange={(o) => !o && setMoveLine(null)}
+        line={moveLine}
+        siblings={siblingRows}
+        money={money}
+        busy={moveBusy}
+        onConfirm={(destinationTabId, quantity) => void onMoveLineConfirm(destinationTabId, quantity)}
+      />
+
+      <MergeTabsDialog
+        open={mergeOpen}
+        onOpenChange={setMergeOpen}
+        sourceLabel={activeTab ? displayTableLabel(activeTab.label) : ""}
+        siblings={mergeRows}
+        money={money}
+        busy={mergeBusy}
+        onConfirm={(destinationTabId) => void onMergeConfirm(destinationTabId)}
+      />
 
       <ItemDialog
         item={selectedItem}

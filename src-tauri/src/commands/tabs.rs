@@ -7,11 +7,11 @@ use crate::models::{CartLine, ReversalRecord, TabRecord};
 
 use super::outbox::requeue_conn;
 use super::reversals::insert_reversal_conn;
-use super::sales::{cents_to_decimal, line_payload};
+use super::sales::{cents_to_decimal, line_discount_cents, line_payload};
 
 /// Terminal tab statuses can never be reopened or edited.
 fn is_terminal(status: &str) -> bool {
-    matches!(status, "paid" | "voided" | "cancelled")
+    matches!(status, "paid" | "voided" | "cancelled" | "merged")
 }
 
 fn now_iso(conn: &Connection) -> Result<String, String> {
@@ -44,6 +44,7 @@ pub fn tab_payload(tab: &TabRecord) -> serde_json::Value {
         "saleId": tab.sale_id,
         "openedAt": tab.opened_at,
         "closedAt": tab.closed_at,
+        "mergedIntoTabId": tab.merged_into_tab_id,
     })
 }
 
@@ -59,6 +60,14 @@ pub fn upsert_tab_conn(conn: &Connection, tab: &TabRecord) -> Result<(), String>
     }
 
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    write_tab_tx(&tx, tab)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// Insert/update one tab row + its `posTabs` outbox entry inside an existing
+/// transaction (shared by upsert, item-move, and tab-merge so multi-tab writes
+/// commit atomically).
+fn write_tab_tx(tx: &Connection, tab: &TabRecord) -> Result<(), String> {
     let lines_json = serde_json::to_string(&tab.lines).map_err(|e| e.to_string())?;
     let order_discount_json: Option<String> = tab
         .order_discount
@@ -70,8 +79,8 @@ pub fn upsert_tab_conn(conn: &Connection, tab: &TabRecord) -> Result<(), String>
         "INSERT INTO tabs
            (id, label, customer_name, table_number, tab_type, guest_name, guest_count,
             status, lines_json, sale_id,
-            company_id, user_id, staff_id, terminal_id, location_id, opened_at, closed_at, order_discount_json)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+            company_id, user_id, staff_id, terminal_id, location_id, opened_at, closed_at, order_discount_json, merged_into_tab_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
          ON CONFLICT(id) DO UPDATE SET
            label = excluded.label,
            customer_name = excluded.customer_name,
@@ -83,7 +92,8 @@ pub fn upsert_tab_conn(conn: &Connection, tab: &TabRecord) -> Result<(), String>
            lines_json = excluded.lines_json,
            order_discount_json = excluded.order_discount_json,
            sale_id = excluded.sale_id,
-           closed_at = excluded.closed_at",
+           closed_at = excluded.closed_at,
+           merged_into_tab_id = excluded.merged_into_tab_id",
         params![
             tab.id,
             tab.label,
@@ -103,11 +113,11 @@ pub fn upsert_tab_conn(conn: &Connection, tab: &TabRecord) -> Result<(), String>
             tab.opened_at,
             tab.closed_at,
             order_discount_json,
+            tab.merged_into_tab_id,
         ],
     )
     .map_err(|e| e.to_string())?;
-    requeue_conn(&tx, "posTabs", &tab.id, &tab_payload(tab))?;
-    tx.commit().map_err(|e| e.to_string())
+    requeue_conn(tx, "posTabs", &tab.id, &tab_payload(tab))
 }
 
 fn tab_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TabRecord> {
@@ -134,12 +144,13 @@ fn tab_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TabRecord> {
         location_id: row.get(14)?,
         opened_at: row.get(15)?,
         closed_at: row.get(16)?,
+        merged_into_tab_id: row.get(18)?,
     })
 }
 
 const TAB_COLUMNS: &str = "id, label, customer_name, table_number, tab_type, guest_name,
      guest_count, status, lines_json, sale_id,
-     company_id, user_id, staff_id, terminal_id, location_id, opened_at, closed_at, order_discount_json";
+     company_id, user_id, staff_id, terminal_id, location_id, opened_at, closed_at, order_discount_json, merged_into_tab_id";
 
 pub fn list_tabs_conn(conn: &Connection, status: Option<&str>) -> Result<Vec<TabRecord>, String> {
     let sql = match status {
@@ -254,6 +265,208 @@ pub fn cancel_tab_conn(conn: &Connection, tab_id: &str) -> Result<TabRecord, Str
     Ok(tab)
 }
 
+/// Both tabs must share scope + table and be open (move/merge precondition).
+fn validate_tab_pair(source: &TabRecord, destination: &TabRecord) -> Result<(), String> {
+    if source.id == destination.id {
+        return Err("Source and destination tabs must be different".into());
+    }
+    if source.status != "open" || destination.status != "open" {
+        return Err("Only open tabs can move or merge items".into());
+    }
+    let same_scope = source.company_id == destination.company_id
+        && source.user_id == destination.user_id
+        && source.terminal_id == destination.terminal_id
+        && source.location_id == destination.location_id;
+    if !same_scope {
+        return Err("Tabs belong to different scopes".into());
+    }
+    if source.table_number != destination.table_number || source.tab_type != destination.tab_type {
+        return Err("Items can only move or merge between tabs on the same table".into());
+    }
+    Ok(())
+}
+
+fn stamp_line_discount(line: &mut CartLine) {
+    if line.discount.is_some() {
+        let amount = line_discount_cents(line);
+        if let Some(d) = &mut line.discount {
+            d.amount_cents = amount;
+        }
+    }
+}
+
+fn discounts_match(a: &CartLine, b: &CartLine) -> bool {
+    match (&a.discount, &b.discount) {
+        (None, None) => true,
+        (Some(x), Some(y)) => {
+            x.kind == y.kind
+                && x.percent == y.percent
+                && x.fixed_cents == y.fixed_cents
+                && x.reason_text == y.reason_text
+                && x.applied_by == y.applied_by
+        }
+        _ => false,
+    }
+}
+
+/// Fold `incoming` into `lines`: merge quantities into a matching line
+/// (item+modifiers+note+fired+discount) or append as a new line.
+fn merge_line_into(lines: &mut Vec<CartLine>, incoming: CartLine) {
+    let existing = lines.iter_mut().find(|l| {
+        l.catalog_item_id == incoming.catalog_item_id
+            && l.unit_price_cents == incoming.unit_price_cents
+            && l.taxable == incoming.taxable
+            && l.modifiers == incoming.modifiers
+            && l.note == incoming.note
+            && l.fired == incoming.fired
+            && discounts_match(l, &incoming)
+    });
+    match existing {
+        Some(l) => {
+            l.quantity += incoming.quantity;
+            stamp_line_discount(l);
+        }
+        None => lines.push(incoming),
+    }
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // staff_id reserved for audit stamping
+pub struct MoveTabLineInput {
+    pub source_tab_id: String,
+    pub destination_tab_id: String,
+    pub line_id: String,
+    pub quantity: i64,
+    #[serde(default)]
+    pub staff_id: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveTabLineResult {
+    pub source: TabRecord,
+    pub destination: TabRecord,
+}
+
+/// Move part (or all) of one line from an open tab to another open tab on the
+/// same table, in a single transaction. The moved portion keeps its discount
+/// unless the destination has an order discount (then it is stripped). If the
+/// source tab becomes empty it is auto-discarded (cancelled).
+pub fn move_tab_line_conn(
+    conn: &Connection,
+    input: &MoveTabLineInput,
+) -> Result<MoveTabLineResult, String> {
+    if input.quantity <= 0 {
+        return Err("Move quantity must be greater than zero".into());
+    }
+    let mut source = get_tab_conn(conn, &input.source_tab_id)?
+        .ok_or_else(|| format!("tab {} not found", input.source_tab_id))?;
+    let mut destination = get_tab_conn(conn, &input.destination_tab_id)?
+        .ok_or_else(|| format!("tab {} not found", input.destination_tab_id))?;
+    validate_tab_pair(&source, &destination)?;
+
+    let idx = source
+        .lines
+        .iter()
+        .position(|l| l.id == input.line_id)
+        .ok_or_else(|| format!("line {} not found on source tab", input.line_id))?;
+    if input.quantity > source.lines[idx].quantity {
+        return Err("Move quantity exceeds the line quantity".into());
+    }
+
+    let mut moved = source.lines[idx].clone();
+    moved.quantity = input.quantity;
+    if moved.discount.is_some() && destination.order_discount.is_some() {
+        moved.discount = None;
+    } else {
+        stamp_line_discount(&mut moved);
+    }
+
+    if input.quantity == source.lines[idx].quantity {
+        source.lines.remove(idx);
+    } else {
+        source.lines[idx].quantity -= input.quantity;
+        stamp_line_discount(&mut source.lines[idx]);
+    }
+    merge_line_into(&mut destination.lines, moved);
+
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    if source.lines.is_empty() {
+        source.status = "cancelled".into();
+        source.closed_at = Some(now_iso(&tx)?);
+        source.order_discount = None;
+    }
+    write_tab_tx(&tx, &source)?;
+    write_tab_tx(&tx, &destination)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(MoveTabLineResult { source, destination })
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // staff_id reserved for audit stamping
+pub struct MergeTabsInput {
+    pub source_tab_id: String,
+    pub destination_tab_id: String,
+    #[serde(default)]
+    pub staff_id: String,
+}
+
+/// Fold every source line into the destination tab (same table, both open) in
+/// one transaction. Destination discount setup wins: the source order discount
+/// is dropped, and source line discounts are stripped when the destination
+/// keeps an order discount. The source freezes as `merged` pointing at the
+/// destination; its lines are cleared (the destination is the truth).
+pub fn merge_tabs_conn(
+    conn: &Connection,
+    input: &MergeTabsInput,
+) -> Result<MoveTabLineResult, String> {
+    let mut source = get_tab_conn(conn, &input.source_tab_id)?
+        .ok_or_else(|| format!("tab {} not found", input.source_tab_id))?;
+    let mut destination = get_tab_conn(conn, &input.destination_tab_id)?
+        .ok_or_else(|| format!("tab {} not found", input.destination_tab_id))?;
+    validate_tab_pair(&source, &destination)?;
+
+    let destination_has_order_discount = destination.order_discount.is_some();
+    for mut line in std::mem::take(&mut source.lines) {
+        if line.discount.is_some() && destination_has_order_discount {
+            line.discount = None;
+        } else {
+            stamp_line_discount(&mut line);
+        }
+        merge_line_into(&mut destination.lines, line);
+    }
+
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    source.status = "merged".into();
+    source.merged_into_tab_id = Some(destination.id.clone());
+    source.closed_at = Some(now_iso(&tx)?);
+    source.order_discount = None;
+    write_tab_tx(&tx, &source)?;
+    write_tab_tx(&tx, &destination)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(MoveTabLineResult { source, destination })
+}
+
+#[tauri::command]
+pub fn move_tab_line(
+    state: State<'_, DbState>,
+    input: MoveTabLineInput,
+) -> Result<MoveTabLineResult, String> {
+    let conn = super::lock_conn(&state)?;
+    move_tab_line_conn(&conn, &input)
+}
+
+#[tauri::command]
+pub fn merge_tabs(
+    state: State<'_, DbState>,
+    input: MergeTabsInput,
+) -> Result<MoveTabLineResult, String> {
+    let conn = super::lock_conn(&state)?;
+    merge_tabs_conn(&conn, &input)
+}
+
 #[tauri::command]
 pub fn upsert_tab(state: State<'_, DbState>, tab: TabRecord) -> Result<TabRecord, String> {
     let conn = super::lock_conn(&state)?;
@@ -326,6 +539,7 @@ mod tests {
             opened_at: "2026-10-30T18:00:00.000Z".into(),
             closed_at: None,
             order_discount: None,
+            merged_into_tab_id: None,
         }
     }
 
@@ -435,6 +649,161 @@ mod tests {
 
         upsert_tab_conn(&conn, &test_tab("tab-full", "open")).unwrap();
         assert!(cancel_tab_conn(&conn, "tab-full").is_err());
+    }
+
+    fn discounted_line(id: &str, qty: i64) -> CartLine {
+        let mut line = test_tab("x", "open").lines[0].clone();
+        line.id = id.into();
+        line.quantity = qty;
+        line.discount = Some(crate::models::LineDiscount {
+            kind: "percent".into(),
+            percent: Some(10.0),
+            fixed_cents: None,
+            amount_cents: 0,
+            reason_text: "promo".into(),
+            applied_by: "mgr-1".into(),
+        });
+        stamp_line_discount(&mut line);
+        line
+    }
+
+    fn order_discount() -> crate::models::OrderDiscount {
+        crate::models::OrderDiscount {
+            kind: "percent".into(),
+            percent: Some(20.0),
+            fixed_cents: None,
+            amount_cents: 0,
+            source: "manual".into(),
+            code: "loyalty".into(),
+            promo_id: None,
+            applied_by: "mgr-1".into(),
+            note: None,
+        }
+    }
+
+    fn move_input(source: &str, dest: &str, line: &str, qty: i64) -> MoveTabLineInput {
+        MoveTabLineInput {
+            source_tab_id: source.into(),
+            destination_tab_id: dest.into(),
+            line_id: line.into(),
+            quantity: qty,
+            staff_id: "staff-1".into(),
+        }
+    }
+
+    #[test]
+    fn move_partial_quantity_merges_into_matching_destination_line() {
+        let conn = test_conn();
+        let mut source = test_tab("tab-1", "open");
+        source.lines[0].quantity = 3;
+        let mut dest = test_tab("tab-2", "open");
+        dest.guest_name = Some("Other guest".into());
+        upsert_tab_conn(&conn, &source).unwrap();
+        upsert_tab_conn(&conn, &dest).unwrap();
+
+        let result = move_tab_line_conn(&conn, &move_input("tab-1", "tab-2", "l1", 1)).unwrap();
+        assert_eq!(result.source.lines[0].quantity, 2);
+        assert_eq!(result.destination.lines.len(), 1);
+        assert_eq!(result.destination.lines[0].quantity, 2);
+        assert_eq!(result.source.status, "open");
+        // Both tabs enqueued for sync.
+        let entries = pending_conn(&conn, 10).unwrap();
+        assert!(entries.iter().any(|e| e.entity_id == "tab-1"));
+        assert!(entries.iter().any(|e| e.entity_id == "tab-2"));
+    }
+
+    #[test]
+    fn move_whole_line_strips_discount_on_conflict_and_cancels_empty_source() {
+        let conn = test_conn();
+        let mut source = test_tab("tab-1", "open");
+        source.lines = vec![discounted_line("l1", 1)];
+        let mut dest = test_tab("tab-2", "open");
+        dest.order_discount = Some(order_discount());
+        upsert_tab_conn(&conn, &source).unwrap();
+        upsert_tab_conn(&conn, &dest).unwrap();
+
+        let result = move_tab_line_conn(&conn, &move_input("tab-1", "tab-2", "l1", 1)).unwrap();
+        assert_eq!(result.source.status, "cancelled");
+        assert!(result.source.lines.is_empty());
+        assert!(result.destination.lines[0].discount.is_none());
+        assert!(result.destination.order_discount.is_some());
+    }
+
+    #[test]
+    fn move_rejects_cross_table_terminal_and_bad_quantity() {
+        let conn = test_conn();
+        upsert_tab_conn(&conn, &test_tab("tab-1", "open")).unwrap();
+        let mut other_table = test_tab("tab-9", "open");
+        other_table.table_number = Some(9);
+        upsert_tab_conn(&conn, &other_table).unwrap();
+        assert!(move_tab_line_conn(&conn, &move_input("tab-1", "tab-9", "l1", 1)).is_err());
+        assert!(move_tab_line_conn(&conn, &move_input("tab-1", "tab-1", "l1", 1)).is_err());
+        upsert_tab_conn(&conn, &test_tab("tab-2", "open")).unwrap();
+        assert!(move_tab_line_conn(&conn, &move_input("tab-1", "tab-2", "l1", 5)).is_err());
+        assert!(move_tab_line_conn(&conn, &move_input("tab-1", "tab-2", "l1", 0)).is_err());
+        let mut paid = test_tab("tab-2", "paid");
+        paid.sale_id = Some("sale-1".into());
+        upsert_tab_conn(&conn, &paid).unwrap();
+        assert!(move_tab_line_conn(&conn, &move_input("tab-1", "tab-2", "l1", 1)).is_err());
+    }
+
+    #[test]
+    fn merge_folds_lines_destination_wins_and_marks_source_merged() {
+        let conn = test_conn();
+        let mut source = test_tab("tab-1", "open");
+        source.lines = vec![discounted_line("l1", 2)];
+        source.order_discount = Some(order_discount());
+        let mut dest = test_tab("tab-2", "open");
+        dest.order_discount = Some(order_discount());
+        upsert_tab_conn(&conn, &source).unwrap();
+        upsert_tab_conn(&conn, &dest).unwrap();
+
+        let result = merge_tabs_conn(
+            &conn,
+            &MergeTabsInput {
+                source_tab_id: "tab-1".into(),
+                destination_tab_id: "tab-2".into(),
+                staff_id: "staff-1".into(),
+            },
+        )
+        .unwrap();
+        // Source line (1500 x2) merges with dest's identical Pizza line, discount stripped.
+        assert_eq!(result.destination.lines.len(), 1);
+        assert_eq!(result.destination.lines[0].quantity, 3);
+        assert!(result.destination.lines[0].discount.is_none());
+        assert!(result.destination.order_discount.is_some());
+        // Destination guest info untouched (never inherited).
+        assert_eq!(result.destination.guest_name.as_deref(), Some("Josue"));
+        // Source frozen as merged with pointer, lines cleared.
+        assert_eq!(result.source.status, "merged");
+        assert_eq!(result.source.merged_into_tab_id.as_deref(), Some("tab-2"));
+        assert!(result.source.lines.is_empty());
+        assert!(result.source.order_discount.is_none());
+        // Merged is terminal: reopening is a no-op.
+        upsert_tab_conn(&conn, &test_tab("tab-1", "open")).unwrap();
+        assert_eq!(get_tab_conn(&conn, "tab-1").unwrap().unwrap().status, "merged");
+    }
+
+    #[test]
+    fn merge_keeps_source_line_discounts_when_destination_has_no_order_discount() {
+        let conn = test_conn();
+        let mut source = test_tab("tab-1", "open");
+        source.lines = vec![discounted_line("l1", 1)];
+        upsert_tab_conn(&conn, &source).unwrap();
+        upsert_tab_conn(&conn, &test_tab("tab-2", "open")).unwrap();
+
+        let result = merge_tabs_conn(
+            &conn,
+            &MergeTabsInput {
+                source_tab_id: "tab-1".into(),
+                destination_tab_id: "tab-2".into(),
+                staff_id: "staff-1".into(),
+            },
+        )
+        .unwrap();
+        // Discounted source line does not match dest's plain line: kept as its own line.
+        assert_eq!(result.destination.lines.len(), 2);
+        assert!(result.destination.lines.iter().any(|l| l.discount.is_some()));
     }
 
     #[test]

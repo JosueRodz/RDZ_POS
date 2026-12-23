@@ -25,6 +25,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import sidebarLogoUrl from "@/assets/rdz-fork-logo.png";
+import { currentVersion } from "@/lib/updater";
 
 const REAL_SIGNIN_DONE_KEY = "realSignInDone:v1";
 
@@ -203,6 +204,19 @@ export function AppShell() {
     return () => stopPrintWorker();
   }, []);
 
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const v = await currentVersion().catch(() => null);
+      if (!cancelled) setAppVersion(v);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const [queueOpen, setQueueOpen] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [failedCount, setFailedCount] = useState(0);
@@ -278,12 +292,15 @@ export function AppShell() {
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-white text-gray-800">
       <aside className="h-full w-20 shrink-0 flex flex-col items-center py-6 space-y-8 shadow-sm bg-white border-e border-gray-200 z-50">
-        <div className="mb-4 px-2">
+        <div className="mb-4 px-2 flex flex-col items-center">
           <img
             src={sidebarLogoUrl}
             alt="RDZ POS"
             className="h-16 w-16 object-cover"
           />
+          {appVersion ? (
+            <div className="mt-1 text-[10px] font-medium text-gray-400">v{appVersion}</div>
+          ) : null}
         </div>
 
         <nav className="flex flex-col space-y-8 items-center justify-center w-full">

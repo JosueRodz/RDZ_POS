@@ -35,6 +35,8 @@ pub fn run() {
             commands::tabs::get_tab,
             commands::tabs::void_tab,
             commands::tabs::cancel_tab,
+            commands::tabs::move_tab_line,
+            commands::tabs::merge_tabs,
             commands::closeouts::create_closeout,
             commands::closeouts::list_closeouts,
             commands::closeouts::close_day,

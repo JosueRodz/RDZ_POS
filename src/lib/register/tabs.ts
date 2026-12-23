@@ -8,7 +8,7 @@ import type {
   TabRecord,
   TabType,
 } from "@/lib/types";
-import { lineDiscountCents, orderDiscountCentsFor, sumCents, type TaxRate } from "@/lib/money";
+import { lineDiscountCents, orderDiscountCentsFor, saleTotals, sumCents, type TaxRate } from "@/lib/money";
 import {
   MAX_TABLE_COUNT,
   MIN_TABLE_COUNT,
@@ -218,6 +218,68 @@ export async function payTab(input: PayTabInput): Promise<PayTabResult> {
   };
   const savedTab = await pos.upsertTab(updatedTab);
   return { sale, tab: savedTab };
+}
+
+/** Other open tabs on the same table+type as `active` (move/merge destinations). */
+export function siblingOpenTabs(openTabs: TabRecord[], active: TabRecord): TabRecord[] {
+  return openTabs.filter(
+    (tab) =>
+      tab.id !== active.id &&
+      tab.status === "open" &&
+      tab.tabType === active.tabType &&
+      (tab.tableNumber ?? null) === (active.tableNumber ?? null),
+  );
+}
+
+export interface MoveTabLineInput {
+  sourceTabId: string;
+  destinationTabId: string;
+  lineId: string;
+  quantity: number;
+  staffId: string;
+}
+
+/** Move part/all of a line to another open tab on the same table (one Rust tx). */
+export async function moveTabLine(input: MoveTabLineInput) {
+  return pos.moveTabLine(input);
+}
+
+export interface MergeTabsInput {
+  sourceTabId: string;
+  destinationTabId: string;
+  staffId: string;
+}
+
+/** Fold the source tab into the destination tab (one Rust tx; source → merged). */
+export async function mergeTabs(input: MergeTabsInput) {
+  return pos.mergeTabs(input);
+}
+
+/**
+ * Client-side preview of a merge (destination discount setup wins): merged total
+ * after dropping the source order discount and stripping source line discounts
+ * that conflict with the destination order discount. Display-only — Rust is truth.
+ */
+export function mergePreview(
+  source: TabRecord,
+  destination: TabRecord,
+  rates: TaxRate[],
+): { totalCents: number; droppedCents: number } {
+  let droppedCents = 0;
+  const sourceGross = saleTotals(source.lines, rates, 0, null).grossSubtotalCents;
+  if (source.orderDiscount && !source.lines.some((l) => l.discount)) {
+    droppedCents += orderDiscountCentsFor(sourceGross, source.orderDiscount);
+  }
+  const destinationOrder = destination.orderDiscount ?? null;
+  const mergedLines = [...destination.lines, ...source.lines].map((line) => {
+    if (line.discount && destinationOrder) {
+      droppedCents += lineDiscountCents(line);
+      return { ...line, discount: undefined };
+    }
+    return line;
+  });
+  const totalCents = saleTotals(mergedLines, rates, 0, destinationOrder).totalCents;
+  return { totalCents, droppedCents };
 }
 
 /** Manager void of a non-empty tab: voided status + one void reversal

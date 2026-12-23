@@ -23,6 +23,7 @@ import type {
   StockMovement,
   StockMovementKind,
   TabRecord,
+  TabMoveResult,
 } from "@/lib/types";
 
 export interface OutboxSummary {
@@ -67,6 +68,15 @@ export const pos = {
   voidTab: (tabId: string, reason: string, amountCents: number, staffId: string) =>
     invoke<TabRecord>("void_tab", { tabId, reason, amountCents, staffId }),
   cancelTab: (tabId: string) => invoke<TabRecord>("cancel_tab", { tabId }),
+  moveTabLine: (input: {
+    sourceTabId: string;
+    destinationTabId: string;
+    lineId: string;
+    quantity: number;
+    staffId: string;
+  }) => invoke<TabMoveResult>("move_tab_line", { input }),
+  mergeTabs: (input: { sourceTabId: string; destinationTabId: string; staffId: string }) =>
+    invoke<TabMoveResult>("merge_tabs", { input }),
 
   listCategories: () => invoke<Category[]>("list_categories"),
   upsertCategory: (category: Category) =>

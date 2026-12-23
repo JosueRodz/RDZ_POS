@@ -104,7 +104,7 @@ export interface ReversalRecord {
   note?: string | null;
 }
 
-export type TabStatus = "open" | "paid" | "voided" | "cancelled";
+export type TabStatus = "open" | "paid" | "voided" | "cancelled" | "merged";
 export type TabType = "dine_in" | "takeout";
 
 export interface TabRecord {
@@ -126,6 +126,13 @@ export interface TabRecord {
   locationId: string;
   openedAt: string;
   closedAt?: string;
+  mergedIntoTabId?: string | null;
+}
+
+/** Result of move-tab-line / merge-tabs commands: both tabs after the operation. */
+export interface TabMoveResult {
+  source: TabRecord;
+  destination: TabRecord;
 }
 
 export interface CloseoutRecord {

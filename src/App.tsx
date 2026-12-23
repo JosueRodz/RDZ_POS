@@ -3,10 +3,21 @@ import { Toaster } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { ManagerRoute } from "@/components/ManagerRoute";
 import { SessionGate } from "@/app/auth/SessionGate";
-import { RegisterScreen } from "@/app/register/RegisterScreen";
-import { TabsScreen } from "@/app/tabs/TabsScreen";
-import { CatalogScreen } from "@/app/catalog/CatalogScreen";
 import { lazy, Suspense } from "react";
+
+function LoadingFallback() {
+  return <div className="p-6 text-sm text-gray-400">Loading…</div>;
+}
+
+const RegisterScreen = lazy(() =>
+  import("@/app/register/RegisterScreen").then((m) => ({ default: m.RegisterScreen })),
+);
+const TabsScreen = lazy(() =>
+  import("@/app/tabs/TabsScreen").then((m) => ({ default: m.TabsScreen })),
+);
+const CatalogScreen = lazy(() =>
+  import("@/app/catalog/CatalogScreen").then((m) => ({ default: m.CatalogScreen })),
+);
 
 const CloseoutScreen = lazy(() =>
   import("@/app/closeout/CloseoutScreen").then((m) => ({ default: m.CloseoutScreen })),
@@ -31,13 +42,34 @@ export default function App() {
         <Routes>
           <Route element={<AppShell />}>
             <Route index element={<Navigate to="/tabs" replace />} />
-            <Route path="/register" element={<RegisterScreen />} />
-            <Route path="/tabs" element={<TabsScreen />} />
-            <Route path="/catalog" element={<CatalogScreen />} />
+            <Route
+              path="/register"
+              element={
+                <Suspense fallback={<LoadingFallback />}>
+                  <RegisterScreen />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/tabs"
+              element={
+                <Suspense fallback={<LoadingFallback />}>
+                  <TabsScreen />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/catalog"
+              element={
+                <Suspense fallback={<LoadingFallback />}>
+                  <CatalogScreen />
+                </Suspense>
+              }
+            />
             <Route
               path="/closeout"
               element={
-                <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading…</div>}>
+                <Suspense fallback={<LoadingFallback />}>
                   <CloseoutScreen />
                 </Suspense>
               }
@@ -45,7 +77,7 @@ export default function App() {
             <Route
               path="/reversals"
               element={
-                <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading…</div>}>
+                <Suspense fallback={<LoadingFallback />}>
                   <ReversalsScreen />
                 </Suspense>
               }
@@ -53,16 +85,18 @@ export default function App() {
             <Route
               path="/reports"
               element={
-                <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading…</div>}>
-                  <ReportsScreen />
-                </Suspense>
+                <ManagerRoute>
+                  <Suspense fallback={<LoadingFallback />}>
+                    <ReportsScreen />
+                  </Suspense>
+                </ManagerRoute>
               }
             />
             <Route
               path="/staff"
               element={
                 <ManagerRoute>
-                  <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading…</div>}>
+                  <Suspense fallback={<LoadingFallback />}>
                     <StaffScreen />
                   </Suspense>
                 </ManagerRoute>
@@ -72,7 +106,7 @@ export default function App() {
               path="/settings"
               element={
                 <ManagerRoute>
-                  <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading…</div>}>
+                  <Suspense fallback={<LoadingFallback />}>
                     <SettingsScreen />
                   </Suspense>
                 </ManagerRoute>

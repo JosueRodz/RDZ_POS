@@ -606,6 +606,7 @@ mod tests {
                 opened_at: "2026-01-01T00:00:00.000Z".into(),
                 closed_at: None,
                 order_discount: None,
+                merged_into_tab_id: None,
             },
         )
         .unwrap();

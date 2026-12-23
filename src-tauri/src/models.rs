@@ -156,6 +156,9 @@ pub struct TabRecord {
     pub opened_at: String,
     #[serde(default)]
     pub closed_at: Option<String>,
+    /// Set when this tab was folded into another via tab merge (status "merged").
+    #[serde(default)]
+    pub merged_into_tab_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
