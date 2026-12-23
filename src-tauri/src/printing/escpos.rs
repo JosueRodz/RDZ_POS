@@ -14,7 +14,9 @@ const CODE_PAGE_CP850: u8 = 2;
 
 /// Sentinel first line: TS prepends it when the receipt template has the
 /// logo enabled. Stripped before rendering; never printed as text.
-pub const LOGO_SENTINEL: &str = "\u{1}RDZ-LOGO\u{1}";
+pub const LOGO_SENTINEL: &str = "\u{1}POS-LOGO\u{1}";
+/// Pre-rename sentinel still possible in queued jobs; stripped identically.
+pub const LEGACY_LOGO_SENTINEL: &str = "\u{1}RDZ-LOGO\u{1}";
 
 /// Replace Spanish accents with ASCII equivalents and drop control characters
 /// so any generic ESC/POS printer renders the ticket without code-page games.
@@ -278,22 +280,13 @@ pub fn raster_image(width_dots: u16, height_dots: u16, data: &[u8]) -> Vec<u8> {
     out
 }
 
-// Receipt logo bitmaps (1-bit, 1l monogram at ~64% paper width,
-// Floyd-Steinberg dithered per the v2 design §4.1).
-// Regenerate with scripts/rasterize-logo.py if the source art changes.
-const LOGO_80: &[u8] = include_bytes!("../../assets/logo-80.bin");
-const LOGO_80_W: u16 = 368;
-const LOGO_80_H: u16 = 368;
-const LOGO_58: &[u8] = include_bytes!("../../assets/logo-58.bin");
-const LOGO_58_W: u16 = 246;
-const LOGO_58_H: u16 = 246;
-
-pub fn receipt_logo_80() -> Option<(&'static [u8], u16, u16)> {
-    Some((LOGO_80, LOGO_80_W, LOGO_80_H))
-}
-
-pub fn receipt_logo_58() -> Option<(&'static [u8], u16, u16)> {
-    Some((LOGO_58, LOGO_58_W, LOGO_58_H))
+/// A customer receipt logo bitmap (1-bit packed, row-major MSB first).
+/// Produced by `printing::logo` from the uploaded original; None = text-only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LogoBitmap {
+    pub data: Vec<u8>,
+    pub width: u16,
+    pub height: u16,
 }
 
 /// Render one logical line. A `\t` splits it into a two-column row
@@ -408,28 +401,24 @@ pub fn parse_marker(line: &str) -> Option<(Align, LineStyle, bool, &str)> {
 /// Render lines to an ESC/POS byte stream: init, styled wrapped lines, feed,
 /// and a full cut.
 pub fn render_ticket(width: usize, lines: &[TicketLine]) -> Vec<u8> {
-    render_ticket_with(&RenderOptions::new(width), lines, false)
+    render_ticket_with(&RenderOptions::new(width), lines, None)
 }
 
 /// Full render: code-page select, optional logo bitmap, styled lines, cut.
-/// `with_logo` is honored only when a baked bitmap exists; otherwise the
-/// ticket prints text-only (no error, no blank gap).
-pub fn render_ticket_with(options: &RenderOptions, lines: &[TicketLine], with_logo: bool) -> Vec<u8> {
+/// `logo` is the customer bitmap when the receipt template toggle is on and a
+/// logo has been uploaded; None = text-only (no error, no blank gap).
+pub fn render_ticket_with(options: &RenderOptions, lines: &[TicketLine], logo: Option<&LogoBitmap>) -> Vec<u8> {
     let width = options.width;
     let mut out: Vec<u8> = vec![ESC, b'@']; // initialize
     if options.latin1 {
         out.extend_from_slice(&[ESC, b't', CODE_PAGE_CP850]);
     }
-    if with_logo {
-        let wide = width >= 40;
-        let asset = if wide { receipt_logo_80() } else { receipt_logo_58() };
-        if let Some((data, w, h)) = asset {
-            // Center the bitmap, print it, restore left alignment.
-            out.extend_from_slice(&[ESC, b'a', 1]);
-            out.extend_from_slice(&raster_image(w, h, data));
-            out.push(b'\n');
-            out.extend_from_slice(&[ESC, b'a', 0]);
-        }
+    if let Some(logo) = logo {
+        // Center the bitmap, print it, restore left alignment.
+        out.extend_from_slice(&[ESC, b'a', 1]);
+        out.extend_from_slice(&raster_image(logo.width, logo.height, &logo.data));
+        out.push(b'\n');
+        out.extend_from_slice(&[ESC, b'a', 0]);
     }
     for line in lines {
         // Per-line alignment (header centered, prices right, body left).
@@ -549,7 +538,7 @@ mod tests {
     #[test]
     fn inverse_line_wraps_with_gs_b() {
         let options = RenderOptions { width: 42, latin1: false, inverse: true };
-        let bytes = render_ticket_with(&options, &[TicketLine::text("!! SIN CEBOLLA").inverse()], false);
+        let bytes = render_ticket_with(&options, &[TicketLine::text("!! SIN CEBOLLA").inverse()], None);
         assert!(bytes.windows(3).any(|w| w == [GS, b'B', 1]));
         assert!(bytes.windows(3).any(|w| w == [GS, b'B', 0]));
     }
@@ -557,7 +546,7 @@ mod tests {
     #[test]
     fn inverse_disabled_by_option_keeps_text() {
         let options = RenderOptions { width: 42, latin1: false, inverse: false };
-        let bytes = render_ticket_with(&options, &[TicketLine::text("!! SIN CEBOLLA").inverse()], false);
+        let bytes = render_ticket_with(&options, &[TicketLine::text("!! SIN CEBOLLA").inverse()], None);
         assert!(!bytes.windows(3).any(|w| w == [GS, b'B', 1]));
         assert!(String::from_utf8_lossy(&bytes).contains("!! SIN CEBOLLA"));
     }
@@ -565,7 +554,7 @@ mod tests {
     #[test]
     fn latin1_selects_code_page_and_keeps_accents() {
         let options = RenderOptions { width: 42, latin1: true, inverse: true };
-        let bytes = render_ticket_with(&options, &[TicketLine::text("Café Niño")], false);
+        let bytes = render_ticket_with(&options, &[TicketLine::text("Café Niño")], None);
         assert!(bytes.windows(3).any(|w| w == [ESC, b't', CODE_PAGE_CP850]));
         // é -> 0x82, ñ -> 0xA4 in CP850.
         assert!(bytes.contains(&0x82));
@@ -598,19 +587,6 @@ mod tests {
     }
 
     #[test]
-    fn logo_assets_match_expected_dimensions() {
-        let (data80, w80, h80) = receipt_logo_80().expect("80mm logo asset");
-        assert_eq!((w80, h80), (368, 368));
-        assert_eq!(data80.len(), 368usize.div_ceil(8) * 368);
-        let (data58, w58, h58) = receipt_logo_58().expect("58mm logo asset");
-        assert_eq!((w58, h58), (246, 246));
-        assert_eq!(data58.len(), 246usize.div_ceil(8) * 246);
-        // Not blank, not solid.
-        assert!(data80.iter().any(|&b| b != 0));
-        assert!(data80.iter().any(|&b| b != 0xFF));
-    }
-
-    #[test]
     fn marker_parses_flags_and_plain_override() {
         let (align, style, inverse, body) = parse_marker("@@CDBI Hello").expect("marker");
         assert_eq!(align, Align::Center);
@@ -629,7 +605,7 @@ mod tests {
     fn logo_disabled_skips_raster_silently() {
         // with_logo = false (kitchen/Z, or logo toggled off): no raster bytes.
         let options = RenderOptions::new(42);
-        let bytes = render_ticket_with(&options, &[TicketLine::text("Hi")], false);
+        let bytes = render_ticket_with(&options, &[TicketLine::text("Hi")], None);
         assert!(!bytes.windows(4).any(|w| w == [GS, b'v', b'0', 0]));
         assert!(String::from_utf8_lossy(&bytes).contains("Hi"));
     }
@@ -637,7 +613,8 @@ mod tests {
     #[test]
     fn logo_enabled_emits_centered_raster() {
         let options = RenderOptions::new(42);
-        let bytes = render_ticket_with(&options, &[TicketLine::text("Hi")], true);
+        let logo = LogoBitmap { data: vec![0xFF; 46 * 8], width: 368, height: 8 };
+        let bytes = render_ticket_with(&options, &[TicketLine::text("Hi")], Some(&logo));
         // Centered GS v 0 m=0 block before the text.
         let pos = bytes.windows(4).position(|w| w == [GS, b'v', b'0', 0]).expect("raster header");
         assert!(bytes[..pos].windows(3).any(|w| w == [ESC, b'a', 1]));
@@ -673,7 +650,7 @@ mod tests {
     #[test]
     fn two_column_row_right_aligns_price_with_leaders() {
         let options = RenderOptions::new(20);
-        let bytes = render_ticket_with(&options, &[TicketLine::text("Mofongo\t12.00")], false);
+        let bytes = render_ticket_with(&options, &[TicketLine::text("Mofongo\t12.00")], None);
         let text = String::from_utf8_lossy(&bytes);
         let row = printable(text.lines().find(|l| l.contains("12.00")).expect("price row"));
         assert_eq!(row.len(), 20);
@@ -688,7 +665,7 @@ mod tests {
         let bytes = render_ticket_with(
             &options,
             &[TicketLine::text("Hamburguesa Especial\t9.99")],
-            false,
+            None,
         );
         let text = String::from_utf8_lossy(&bytes);
         let row = printable(text.lines().find(|l| l.contains("9.99")).expect("price row"));

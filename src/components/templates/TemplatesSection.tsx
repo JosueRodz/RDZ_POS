@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RotateCcw, Save } from "lucide-react";
+import { Image as ImageIcon, RotateCcw, Save, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
@@ -21,6 +21,8 @@ import {
   type ZReportData,
 } from "@/lib/print/tickets";
 import { parsePreviewText, type PreviewSegment } from "@/lib/print/preview-segments";
+import { pos } from "@/lib/tauri";
+import type { ReceiptLogoInfo } from "@/lib/types";
 
 const FIELD_CLASS =
   "w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-orange-300 outline-none text-sm";
@@ -124,6 +126,8 @@ export function TemplatesSection({ onDirtyChange, onRegisterSave, hideSave }: Te
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [paperWidth, setPaperWidth] = useState<42 | 32>(42);
+  const [logoInfo, setLogoInfo] = useState<ReceiptLogoInfo>({ hasLogo: false, previewDataUrl: null });
+  const [logoBusy, setLogoBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -139,6 +143,56 @@ export function TemplatesSection({ onDirtyChange, onRegisterSave, hideSave }: Te
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const info = await pos.getReceiptLogo();
+        if (!cancelled) setLogoInfo(info);
+      } catch {
+        /* non-Tauri preview: no logo */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function onUploadLogo() {
+    if (logoBusy) return;
+    setLogoBusy(true);
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const selected = await open({
+        multiple: false,
+        filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg"] }],
+      });
+      if (typeof selected !== "string") return;
+      const info = await pos.saveReceiptLogo(selected);
+      setLogoInfo(info);
+      if (!draft.receipt.logo) patch({ logo: true });
+      toast.success(t("templates.logoUploaded"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLogoBusy(false);
+    }
+  }
+
+  async function onRemoveLogo() {
+    if (logoBusy) return;
+    setLogoBusy(true);
+    try {
+      await pos.removeReceiptLogo();
+      setLogoInfo({ hasLogo: false, previewDataUrl: null });
+      toast.success(t("templates.logoRemoved"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLogoBusy(false);
+    }
+  }
 
   const dirty = useMemo(
     () => JSON.stringify(saved) !== JSON.stringify(draft),
@@ -291,21 +345,52 @@ export function TemplatesSection({ onDirtyChange, onRegisterSave, hideSave }: Te
                 </div>
               </div>
               {kind === "receipt" ? (
-                <label
-                  className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer"
-                  title={t("templates.logoHint")}
-                >
-                  <input
-                    type="checkbox"
-                    checked={active.logo ?? false}
-                    onChange={() => patch({ logo: !(active.logo ?? false) })}
-                    className="h-4 w-4 mt-0.5 rounded accent-orange-500"
-                  />
-                  <span>
-                    {t("templates.logo")}
-                    <span className="block text-xs text-gray-400">{t("templates.logoHint")}</span>
-                  </span>
-                </label>
+                <div className="space-y-2">
+                  <label
+                    className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer"
+                    title={t("templates.logoHint")}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={active.logo ?? false}
+                      onChange={() => patch({ logo: !(active.logo ?? false) })}
+                      className="h-4 w-4 mt-0.5 rounded accent-orange-500"
+                    />
+                    <span>
+                      {t("templates.logo")}
+                      <span className="block text-xs text-gray-400">{t("templates.logoHint")}</span>
+                    </span>
+                  </label>
+                  <div className="flex items-center gap-2 pl-6">
+                    <Button
+                      variant="outline"
+                      disabled={logoBusy}
+                      onClick={() => void onUploadLogo()}
+                      className="h-auto px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <Upload className="w-3.5 h-3.5" /> {t("templates.uploadLogo")}
+                    </Button>
+                    {logoInfo.hasLogo ? (
+                      <Button
+                        variant="ghost"
+                        disabled={logoBusy}
+                        onClick={() => void onRemoveLogo()}
+                        className="h-auto px-2 py-1.5 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-1.5"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> {t("templates.removeLogo")}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {logoInfo.hasLogo && logoInfo.previewDataUrl ? (
+                    <div className="pl-6">
+                      <img
+                        src={logoInfo.previewDataUrl}
+                        alt={t("templates.logo")}
+                        className="max-h-20 w-auto rounded border border-gray-200 bg-white object-contain p-1"
+                      />
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
               {kind === "receipt" || kind === "report" ? (
                 <div className="space-y-2">
@@ -447,12 +532,21 @@ export function TemplatesSection({ onDirtyChange, onRegisterSave, hideSave }: Te
                   style={{ width: `${paperWidth}ch`, fontSize: 11, lineHeight: 1.5 }}
                 >
                   {preview.logo ? (
-                    <img
-                      src="/rdz-pos-monogram-1l.webp"
-                      alt="RDZ"
-                      className="mx-auto mb-1"
-                      style={{ width: "64%" }}
-                    />
+                    logoInfo.previewDataUrl ? (
+                      <img
+                        src={logoInfo.previewDataUrl}
+                        alt={t("templates.logo")}
+                        className="mx-auto mb-1"
+                        style={{ width: "64%" }}
+                      />
+                    ) : (
+                      <div
+                        className="mx-auto mb-1 flex h-16 items-center justify-center rounded border border-dashed border-gray-300 text-gray-300"
+                        style={{ width: "64%" }}
+                      >
+                        <ImageIcon className="h-6 w-6" />
+                      </div>
+                    )
                   ) : null}
                   {preview.segments.map((segment, i) =>
                     segment.rule ? (

@@ -135,6 +135,12 @@ export interface TabMoveResult {
   destination: TabRecord;
 }
 
+/** Customer receipt logo state (original stored locally; preview is a data URL). */
+export interface ReceiptLogoInfo {
+  hasLogo: boolean;
+  previewDataUrl: string | null;
+}
+
 export interface CloseoutRecord {
   id: string;
   businessDate: string;

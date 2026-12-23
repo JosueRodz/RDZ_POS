@@ -1,9 +1,12 @@
+use std::path::{Path, PathBuf};
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use crate::db::{now_ms, DbState};
-use crate::printing::{tcp, PrinterConfig, PrintJob, RenderOptions, TicketLine, LOGO_SENTINEL, parse_marker, render_ticket_with};
+use crate::printing::logo::{load_logo_bitmap, LogoInfo, LOGO_DIR_NAME};
+use crate::printing::{tcp, PrinterConfig, PrintJob, RenderOptions, TicketLine, LOGO_SENTINEL, LEGACY_LOGO_SENTINEL, parse_marker, render_ticket_with};
 
 use super::kv::{kv_get_conn, kv_set_conn};
 use super::outbox::{backoff_ms, MAX_ATTEMPTS};
@@ -93,7 +96,7 @@ pub fn list_print_jobs_conn(
 /// Claim the next due pending job and deliver it over TCP. On failure the job
 /// returns to `pending` with outbox-style backoff (or `failed` when attempts
 /// are exhausted). Ok(None) means nothing is due.
-pub fn print_claim_next_conn(conn: &Connection) -> Result<Option<PrintJob>, String> {
+pub fn print_claim_next_conn(conn: &Connection, logo_dir: Option<&Path>) -> Result<Option<PrintJob>, String> {
     let config = printer_config_conn(conn)?
         .ok_or_else(|| "No printer configured".to_string())?;
     let now = now_ms();
@@ -121,11 +124,12 @@ pub fn print_claim_next_conn(conn: &Connection) -> Result<Option<PrintJob>, Stri
         latin1: config.latin1,
         inverse: config.inverse,
     };
-    let rendered = render_ticket_with(
-        &options,
-        &styled,
-        logo_requested && config.logo_bitmap,
-    );
+    let logo = if logo_requested && config.logo_bitmap {
+        logo_dir.and_then(|dir| load_logo_bitmap(dir, config.width >= 40))
+    } else {
+        None
+    };
+    let rendered = render_ticket_with(&options, &styled, logo.as_ref());
     match tcp::send(&config.host, config.port, &rendered) {
         Ok(()) => {
             conn.execute(
@@ -170,7 +174,7 @@ fn ticket_lines_from_text(text: &str, kind: &str) -> (Vec<TicketLine>, bool) {
     let mut logo = false;
     if kind == "receipt" {
         if let Some(first) = lines.first() {
-            if first.trim_end() == LOGO_SENTINEL {
+            if first.trim_end() == LOGO_SENTINEL || first.trim_end() == LEGACY_LOGO_SENTINEL {
                 logo = true;
                 lines.remove(0);
             }
@@ -274,9 +278,35 @@ pub fn list_print_jobs(
 }
 
 #[tauri::command]
-pub fn print_claim_next(state: State<'_, DbState>) -> Result<Option<PrintJob>, String> {
+pub fn print_claim_next(app: AppHandle, state: State<'_, DbState>) -> Result<Option<PrintJob>, String> {
     let conn = super::lock_conn(&state)?;
-    print_claim_next_conn(&conn)
+    let dir = receipt_logo_dir(&app).ok();
+    print_claim_next_conn(&conn, dir.as_deref())
+}
+
+fn receipt_logo_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|d| d.join(LOGO_DIR_NAME))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn save_receipt_logo(app: AppHandle, source_path: String) -> Result<LogoInfo, String> {
+    let dir = receipt_logo_dir(&app)?;
+    crate::printing::logo::save_logo_from_path(&dir, Path::new(&source_path))
+}
+
+#[tauri::command]
+pub fn remove_receipt_logo(app: AppHandle) -> Result<(), String> {
+    let dir = receipt_logo_dir(&app)?;
+    crate::printing::logo::remove_logo(&dir)
+}
+
+#[tauri::command]
+pub fn get_receipt_logo(app: AppHandle) -> Result<LogoInfo, String> {
+    let dir = receipt_logo_dir(&app)?;
+    Ok(crate::printing::logo::info(&dir))
 }
 
 #[tauri::command]
@@ -328,7 +358,7 @@ mod tests {
     fn claim_without_config_is_an_error() {
         let conn = test_conn();
         enqueue_print_job_conn(&conn, "kitchen", "ticket", None).unwrap();
-        assert!(print_claim_next_conn(&conn).is_err());
+        assert!(print_claim_next_conn(&conn, None).is_err());
     }
 
     #[test]
@@ -336,14 +366,14 @@ mod tests {
         let conn = test_conn();
         configure_dead_printer(&conn);
         enqueue_print_job_conn(&conn, "kitchen", "== Table 4 ==\n1x Cafe", None).unwrap();
-        assert!(print_claim_next_conn(&conn).is_err());
+        assert!(print_claim_next_conn(&conn, None).is_err());
 
         let job = list_print_jobs_conn(&conn, Some("pending"), 10).unwrap().remove(0);
         assert_eq!(job.attempts, 1);
         assert!(job.next_retry_at.unwrap() > now_ms());
         assert!(job.last_error.unwrap().contains("printer"));
         // Not due yet: a second claim finds nothing.
-        assert!(print_claim_next_conn(&conn).unwrap().is_none());
+        assert!(print_claim_next_conn(&conn, None).unwrap().is_none());
     }
 
     #[test]
@@ -404,7 +434,7 @@ mod tests {
         let conn = test_conn();
         configure_dead_printer(&conn);
         let job = enqueue_print_job_conn(&conn, "kitchen", "x", None).unwrap();
-        print_claim_next_conn(&conn).unwrap_err();
+        print_claim_next_conn(&conn, None).unwrap_err();
 
         reprint_print_job_conn(&conn, &job.id).unwrap();
         let requeued = list_print_jobs_conn(&conn, Some("pending"), 10).unwrap();

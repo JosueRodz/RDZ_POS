@@ -24,6 +24,7 @@ import type {
   StockMovementKind,
   TabRecord,
   TabMoveResult,
+  ReceiptLogoInfo,
 } from "@/lib/types";
 
 export interface OutboxSummary {
@@ -197,6 +198,10 @@ export const pos = {
   getPrinterConfig: () => invoke<PrinterConfig | null>("get_printer_config"),
   savePrinterConfig: (config: Record<string, unknown>) =>
     invoke<void>("save_printer_config", { config }),
+  saveReceiptLogo: (sourcePath: string) =>
+    invoke<ReceiptLogoInfo>("save_receipt_logo", { sourcePath }),
+  removeReceiptLogo: () => invoke<void>("remove_receipt_logo"),
+  getReceiptLogo: () => invoke<ReceiptLogoInfo>("get_receipt_logo"),
 
   listPendingReceivings: (status?: string | null, limit?: number) =>
     invoke<PendingReceiving[]>("list_pending_receivings", { status, limit }),

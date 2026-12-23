@@ -102,7 +102,7 @@ async function printReceipt(data: ReceiptInput, refId: string | null): Promise<s
   // Sentinel first line: the Rust renderer strips it and prints the logo
   // bitmap instead (skipped silently when unsupported or asset-less).
   // Kitchen and Z tickets never carry it (no logo, per design).
-  const text = templates.receipt.logo ? `\u0001RDZ-LOGO\u0001\n${body}` : body;
+  const text = templates.receipt.logo ? `\u0001POS-LOGO\u0001\n${body}` : body;
   const job = await pos.enqueuePrintJob("receipt", text, refId);
   nudgePrintWorker();
   return job.id;
@@ -255,7 +255,7 @@ export async function enqueueRefundSlip(
     },
     templates.receipt,
   );
-  const text = templates.receipt.logo ? `\u0001RDZ-LOGO\u0001\n${body}` : body;
+  const text = templates.receipt.logo ? `\u0001POS-LOGO\u0001\n${body}` : body;
   const job = await pos.enqueuePrintJob("receipt", text, record.id);
   nudgePrintWorker();
   return job.id;

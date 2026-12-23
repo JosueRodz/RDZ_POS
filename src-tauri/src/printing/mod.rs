@@ -3,9 +3,10 @@
 //! the worker delivers them, so printing never blocks a sale.
 
 pub mod escpos;
+pub mod logo;
 pub mod tcp;
 
-pub use escpos::{render_ticket_with, parse_marker, RenderOptions, TicketLine, LOGO_SENTINEL};
+pub use escpos::{render_ticket_with, parse_marker, RenderOptions, TicketLine, LOGO_SENTINEL, LEGACY_LOGO_SENTINEL};
 
 use serde::{Deserialize, Serialize};
 

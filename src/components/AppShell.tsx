@@ -62,12 +62,14 @@ const NAV_ITEMS: {
     icon: ClipboardList,
     title: "Inventory",
     labelKey: "nav.catalog",
+    managerOnly: true,
   },
   {
     to: "/reports",
     icon: BarChart3,
     title: "Reports",
     labelKey: "nav.reports",
+    managerOnly: true,
   },
   {
     to: "/closeout",

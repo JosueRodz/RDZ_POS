@@ -12,7 +12,8 @@ export interface PreviewSegment {
   right?: string;
 }
 
-const LOGO_SENTINEL = "\u0001RDZ-LOGO\u0001";
+const LOGO_SENTINEL = "\u0001POS-LOGO\u0001";
+const LEGACY_LOGO_SENTINEL = "\u0001RDZ-LOGO\u0001";
 
 function base(over: Partial<PreviewSegment>, left: string, right?: string): PreviewSegment {
   return {
@@ -82,7 +83,7 @@ function plainLine(trimmed: string): PreviewSegment {
 export function parsePreviewText(text: string): { logo: boolean; segments: PreviewSegment[] } {
   const lines = text.split("\n");
   let logo = false;
-  if (lines.length > 0 && lines[0].trim() === LOGO_SENTINEL) {
+  if (lines.length > 0 && (lines[0].trim() === LOGO_SENTINEL || lines[0].trim() === LEGACY_LOGO_SENTINEL)) {
     logo = true;
     lines.shift();
   }

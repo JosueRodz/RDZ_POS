@@ -61,9 +61,11 @@ export default function App() {
             <Route
               path="/catalog"
               element={
-                <Suspense fallback={<LoadingFallback />}>
-                  <CatalogScreen />
-                </Suspense>
+                <ManagerRoute>
+                  <Suspense fallback={<LoadingFallback />}>
+                    <CatalogScreen />
+                  </Suspense>
+                </ManagerRoute>
               }
             />
             <Route

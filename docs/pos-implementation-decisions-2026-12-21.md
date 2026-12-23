@@ -88,6 +88,8 @@ Shared at company level (unchanged path): `posStaff` (roster; PIN hashes never s
 
 ## 9. OPEN items for the POS implementation plan session
 
+> **Resolved 2026-12-23** in the POS spec Q&A session — all seven items decided; see `rdz-pos-implementation-spec_12-21-26.md` §9 (decision log) for the authoritative outcomes. Kept below for provenance.
+
 These were explicitly left for the separate POS plan — decide them there, don't guess:
 
 1. **Local schema migration:** how `location_id` is added to singleton tables (`catalog_items`, `inventory_items`, `recipes`, `categories`, settings kv, `reservations`, `print_jobs`) — new column + backfill vs. per-location databases vs. kv namespacing.
