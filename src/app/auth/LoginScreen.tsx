@@ -232,7 +232,7 @@ export function LoginScreen() {
 
           <div className="flex shrink-0 items-center justify-center border-t border-gray-100 bg-gray-50 px-8 py-4">
             <p className="w-full text-center text-[11px] text-gray-400">
-              {t("login.footer")}
+              {t("login.footer", { year: new Date().getFullYear() })}
             </p>
           </div>
         </div>
