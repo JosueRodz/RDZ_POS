@@ -85,7 +85,7 @@ export function calcTaxes(lines: CartLine[], rates: TaxRate[]): TaxLine[] {
   return taxesOnBase(taxableCents, rates);
 }
 
-export function taxesOnBase(taxableCents: number, rates: TaxRate[]): TaxLine[] {
+function taxesOnBase(taxableCents: number, rates: TaxRate[]): TaxLine[] {
   return rates
     .map((rate) => ({
       name: rate.name,

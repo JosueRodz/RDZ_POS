@@ -76,7 +76,7 @@ const KIND_STYLE: Record<TemplateKind, KindStyle> = {
   },
 };
 
-export const KITCHEN_FIELDS: FieldMeta[] = [
+const KITCHEN_FIELDS: FieldMeta[] = [
   { key: "guest", label: "templates.field.guest" },
   { key: "time", label: "templates.field.time" },
   { key: "tabId", label: "templates.field.tabId" },
@@ -87,7 +87,7 @@ export const KITCHEN_FIELDS: FieldMeta[] = [
   { key: "cashier", label: "templates.field.cashier" },
 ];
 
-export const RECEIPT_FIELDS: FieldMeta[] = [
+const RECEIPT_FIELDS: FieldMeta[] = [
   { key: "storeName", label: "templates.field.storeName" },
   { key: "date", label: "templates.field.date" },
   { key: "time", label: "templates.field.time" },
@@ -103,7 +103,7 @@ export const RECEIPT_FIELDS: FieldMeta[] = [
   { key: "discounts", label: "templates.field.discounts" },
 ];
 
-export const REPORT_FIELDS: FieldMeta[] = [
+const REPORT_FIELDS: FieldMeta[] = [
   { key: "storeName", label: "templates.field.storeName" },
   { key: "terminal", label: "templates.field.terminal" },
   { key: "counts", label: "templates.field.counts" },

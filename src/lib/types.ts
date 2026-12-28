@@ -200,7 +200,7 @@ export interface Category {
 export const INVENTORY_UNITS = ["pcs", "kg", "g", "L", "mL", "box"] as const;
 export type InventoryUnit = (typeof INVENTORY_UNITS)[number];
 
-export const STOCK_MOVEMENT_KINDS = ["add", "remove", "waste", "sale", "count-adjustment"] as const;
+const STOCK_MOVEMENT_KINDS = ["add", "remove", "waste", "sale", "count-adjustment"] as const;
 export type StockMovementKind = (typeof STOCK_MOVEMENT_KINDS)[number];
 
 export interface SupplierAlias {
@@ -293,7 +293,7 @@ export interface PendingReceiving {
   updatedAt: number;
 }
 
-export const RESERVATION_STATUSES = [
+const RESERVATION_STATUSES = [
   "booked",
   "seated",
   "cancelled",
@@ -358,7 +358,7 @@ export interface InvoiceLink {
   createdAt: string;
 }
 
-export const PRINT_JOB_KINDS = ["kitchen", "zreport", "receipt", "test"] as const;
+const PRINT_JOB_KINDS = ["kitchen", "zreport", "receipt", "test"] as const;
 export type PrintJobKind = (typeof PRINT_JOB_KINDS)[number];
 
 export type PrintJobStatus = "pending" | "sending" | "sent" | "failed" | "canceled";

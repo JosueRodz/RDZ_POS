@@ -43,6 +43,7 @@ import { persistTableCount } from "@/lib/session/bootstrap";
 import { useSync } from "@/store/sync";
 import { nudgeSync } from "@/lib/sync/worker";
 import { useSettings } from "@/store/settings";
+import { initialsOf } from "@/lib/initials";
 import { MAX_TABLE_COUNT, MIN_TABLE_COUNT, useSession } from "@/store/session";
 import type { Locale, PaymentType } from "@/lib/types";
 
@@ -69,15 +70,6 @@ const PAYMENT_LABELS: Record<PaymentType, DictKey> = {
   card: "settings.payCard",
   ath_movil: "settings.payAth",
 };
-
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const source = parts.length > 0 ? parts : ["R", "P"];
-  return source
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join("");
-}
 
 type RegisterSaveFn = () => Promise<boolean>;
 

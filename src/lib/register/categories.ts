@@ -1,7 +1,7 @@
 import { pos } from "@/lib/tauri";
 import type { Category } from "@/lib/types";
 
-export function humanizeCategoryId(id: string): string {
+function humanizeCategoryId(id: string): string {
   return id
     .replace(/^(cat|category)-/i, "")
     .replace(/[-_]+/g, " ")

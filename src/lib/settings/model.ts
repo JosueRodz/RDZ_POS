@@ -38,13 +38,13 @@ export interface CompanyProfileCache {
   updatedAt: number;
 }
 
-export const DEFAULT_PAYMENT_METHODS: Record<PaymentType, boolean> = {
+const DEFAULT_PAYMENT_METHODS: Record<PaymentType, boolean> = {
   cash: true,
   card: true,
   ath_movil: true,
 };
 
-export const DEFAULT_INVOICE_CLIENT: InvoiceClient = { clientId: "", clientName: "" };
+const DEFAULT_INVOICE_CLIENT: InvoiceClient = { clientId: "", clientName: "" };
 
 export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   tableCount: DEFAULT_TABLE_COUNT,

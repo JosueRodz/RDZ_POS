@@ -45,6 +45,7 @@ import type {
   StockMovement,
 } from "@/lib/types";
 import { useSession } from "@/store/session";
+import { initialsOf } from "@/lib/initials";
 import {
   addDaysToDateKey,
   dateKeyInTimezone,
@@ -129,19 +130,6 @@ const DEMO_MENU = [
   { id: "menu-9", name: "Empanadilla", priceCents: 550 },
   { id: "menu-10", name: "Ensalada Cesar", priceCents: 1100 },
 ];
-
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const source = parts.length > 0 ? parts : ["R", "P"];
-  return source
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join("");
-}
-
-function startOfDay(value: Date): Date {
-  return new Date(value.getFullYear(), value.getMonth(), value.getDate());
-}
 
 function rangeStartFor(key: RangeKey, now: Date, timeZone?: string | null): Date {
   const todayKey = dateKeyInTimezone(now, timeZone);
@@ -313,7 +301,7 @@ function createDemoSales(): SaleRecord[] {
   const sales: SaleRecord[] = [];
 
   for (let dayOffset = 44; dayOffset >= 0; dayOffset -= 1) {
-    const day = startOfDay(now);
+    const day = startOfDayInTimezone(now);
     day.setDate(day.getDate() - dayOffset);
     const salesForDay = 8 + Math.floor(random() * 14);
 

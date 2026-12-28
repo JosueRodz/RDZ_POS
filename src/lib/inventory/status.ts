@@ -9,12 +9,6 @@ export function stockStatus(item: InventoryItem): StockStatus {
   return "stable";
 }
 
-export const STOCK_STATUS_LABEL: Record<StockStatus, string> = {
-  critical: "Critical",
-  low: "Low Stock",
-  stable: "Stable",
-};
-
 export function stockStatusClasses(status: StockStatus): string {
   switch (status) {
     case "critical":

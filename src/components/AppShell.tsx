@@ -24,20 +24,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { initialsOf } from "@/lib/initials";
 import sidebarLogoUrl from "@/assets/rdz-fork-logo.png";
 import { currentVersion } from "@/lib/updater";
 import { getLeaseState, type LeaseState } from "@/lib/pos/lease";
 
 const REAL_SIGNIN_DONE_KEY = "realSignInDone:v1";
-
-function staffInitials(name: string | null | undefined): string {
-  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  return parts
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join("");
-}
 
 const NAV_ITEMS: {
   to: string | null;
@@ -380,7 +372,7 @@ export function AppShell() {
               className="flex items-center gap-2 h-8 pl-1 pr-2.5 rounded-full bg-gray-100 hover:bg-orange-50 text-gray-700 hover:text-orange-600 transition"
             >
               <span className="w-6 h-6 rounded-full bg-orange-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
-                {staffInitials(staffDisplayName)}
+                {initialsOf(staffDisplayName, "?")}
               </span>
               {staffDisplayName ? (
                 <span className="text-xs font-semibold max-w-[140px] truncate">{staffDisplayName}</span>

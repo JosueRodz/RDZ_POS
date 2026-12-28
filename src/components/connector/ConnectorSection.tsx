@@ -1,11 +1,9 @@
-import { getAuthInstance } from "@/lib/firebase/auth";
 import { configSource, resolveConfig } from "@/lib/firebase/config";
 import { getConnectorConfig } from "@/lib/firebase/config";
 import { isTauri, pos } from "@/lib/tauri";
 import { useI18n } from "@/lib/i18n";
-import { AccountSection } from "@/components/connector/AccountSection";
-import { BackendFormCard } from "@/components/connector/BackendFormCard";
 import { useSync } from "@/store/sync";
+import { useSession } from "@/store/session";
 import { useCallback, useEffect, useState } from "react";
 
 const SECTION_CARD =
@@ -13,6 +11,7 @@ const SECTION_CARD =
 
 export function ConnectionSummaryCard() {
   const t = useI18n((s) => s.t);
+  const session = useSession((s) => s.session);
   const [summary, setSummary] = useState({ pending: 0, failed: 0, synced: 0 });
   const syncStatus = useSync((s) => s.status);
   const lastSyncAt = useSync((s) => s.lastSyncAt);
@@ -55,9 +54,11 @@ export function ConnectionSummaryCard() {
             </span>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-gray-500">{t("connector.account")}</span>
+            <span className="text-gray-500">{t("pairing.status")}</span>
             <span className="font-bold text-gray-800 truncate">
-              {getAuthInstance()?.currentUser?.email ?? t("connector.notSignedIn")}
+              {session
+                ? t("pairing.pairedTo", { name: session.companyName || session.companyId })
+                : t("pairing.notPaired")}
             </span>
           </div>
           <div className="flex items-center justify-between gap-3">
@@ -83,12 +84,3 @@ export function ConnectionSummaryCard() {
   );
 }
 
-export function ConnectorSection() {
-  return (
-    <section className="space-y-6">
-      <ConnectionSummaryCard />
-      <BackendFormCard />
-      <AccountSection />
-    </section>
-  );
-}

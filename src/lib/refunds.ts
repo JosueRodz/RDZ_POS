@@ -12,7 +12,7 @@ export function isRefundReasonCode(value: string | undefined | null): value is R
   return !!value && (REFUND_REASON_CODES as string[]).includes(value);
 }
 
-export function refundedCentsForSale(saleId: string, reversals: ReversalRecord[]): number {
+function refundedCentsForSale(saleId: string, reversals: ReversalRecord[]): number {
   return reversals
     .filter((r) => r.type === "refund" && r.saleId === saleId)
     .reduce((sum, r) => sum + r.amountCents, 0);

@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import { pos } from "@/lib/tauri";
 import { useSession } from "@/store/session";
 import { rememberDeletedStaffId } from "@/lib/session/bootstrap";
+import { initialsOf } from "@/lib/initials";
 import type { StaffRecord, StaffRole } from "@/lib/types";
 
 type Filter = "all" | "active" | "inactive";
@@ -57,15 +58,6 @@ const LABEL_CLASS =
 
 function roleLabel(role: StaffRole): DictKey {
   return role === "manager" ? "staff.manager" : "staff.cashier";
-}
-
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const source = parts.length > 0 ? parts : ["N", "S"];
-  return source
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join("");
 }
 
 function roleClasses(role: StaffRole): string {

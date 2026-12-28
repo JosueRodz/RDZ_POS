@@ -2,7 +2,7 @@ import { MAX_DISCOUNT_PERCENT } from "@/lib/money";
 import { pos } from "@/lib/tauri";
 import type { DiscountKind } from "@/lib/types";
 
-export const PROMOS_KEY = "promos:v1";
+const PROMOS_KEY = "promos:v1";
 
 export interface Promo {
   id: string;
@@ -20,7 +20,7 @@ export function normalizePromoCode(input: string): string {
   return input.trim().toUpperCase();
 }
 
-export function parsePromos(raw: string | null): Promo[] {
+function parsePromos(raw: string | null): Promo[] {
   if (!raw) return [];
   try {
     const data = JSON.parse(raw) as unknown;

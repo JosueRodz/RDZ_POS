@@ -41,7 +41,7 @@ function envConfig(): ResolvedFirebaseConfig | null {
  * Easy2Bill account email + password. Saved connectors (Settings → System →
  * Advanced) and build-time env still override it for staging/emulator/other.
  */
-export const BAKED_PRODUCTION_CONFIG: ResolvedFirebaseConfig = {
+const BAKED_PRODUCTION_CONFIG: ResolvedFirebaseConfig = {
   apiKey: "AIzaSyBRzCvMAZUHbOKsiedtmOYP0xKj4pVE5j4",
   authDomain: "easybill-6cb8a.firebaseapp.com",
   projectId: "easybill-6cb8a",

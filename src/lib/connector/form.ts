@@ -41,7 +41,7 @@ export function formFromConfig(config: ConnectorConfig): ConnectorForm {
   };
 }
 
-export const PROJECT_ID_PATTERN = /^[a-z0-9-]{6,63}$/;
+const PROJECT_ID_PATTERN = /^[a-z0-9-]{6,63}$/;
 
 /** Validate the manual fields (also used after discovery filled them). */
 export function buildConnectorConfig(

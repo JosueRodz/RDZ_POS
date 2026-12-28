@@ -1,4 +1,4 @@
-export const CONNECTOR_ENVIRONMENTS = ["production", "staging", "emulator"] as const;
+const CONNECTOR_ENVIRONMENTS = ["production", "staging", "emulator"] as const;
 
 export type ConnectorEnvironment = (typeof CONNECTOR_ENVIRONMENTS)[number];
 

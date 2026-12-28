@@ -33,7 +33,7 @@ function parseTableCount(value: string | null): number {
   return clampTableCount(Number(value));
 }
 
-export const DELETED_STAFF_KEY = "deletedStaffIds:v1";
+const DELETED_STAFF_KEY = "deletedStaffIds:v1";
 
 /** Local-only staff deletions: ids suppressed so the next roster sync does not
  * resurrect them (deletion itself is local by design). */
@@ -112,7 +112,7 @@ export async function startPairedSession(): Promise<Session> {
 }
 
 /** Exchange a pairing code and persist the token (session starts in completePairing). */
-export async function exchangePairingCodeOnly(
+async function exchangePairingCodeOnly(
   companyId: string,
   code: string,
 ): Promise<ExchangedTerminal> {
@@ -135,16 +135,6 @@ export async function completePairing(wipe: boolean): Promise<Session> {
   return startPairedSession();
 }
 
-/** Pair with a fresh 6-digit code in one step (no wipe prompt). */
-export async function pairWithCode(
-  companyId: string,
-  code: string,
-  opts?: { wipe?: boolean },
-): Promise<Session> {
-  await exchangePairingCodeOnly(companyId, code);
-  return completePairing(opts?.wipe ?? false);
-}
-
 /**
  * Exchange-only first step for UI flows that must prompt before completing:
  * captures the previously bound location BEFORE the exchange overwrites it,
@@ -164,13 +154,13 @@ export async function beginPairing(
 }
 
 /** Location this terminal's local data currently belongs to (paired or legacy-minted). */
-export async function previousBoundLocationId(): Promise<string | null> {
+async function previousBoundLocationId(): Promise<string | null> {
   const stored = await loadStoredPairing();
   if (stored?.locationId) return stored.locationId;
   return pos.kvGet(KV.locationId).catch(() => null);
 }
 
-export async function hasBusinessData(): Promise<boolean> {
+async function hasBusinessData(): Promise<boolean> {
   try {
     const [sales, tabs, catalog, inventory] = await Promise.all([
       pos.listSales(1),
@@ -186,7 +176,7 @@ export async function hasBusinessData(): Promise<boolean> {
 
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
-export function stopTokenRefresh(): void {
+function stopTokenRefresh(): void {
   if (refreshTimer) {
     clearTimeout(refreshTimer);
     refreshTimer = null;

@@ -38,26 +38,6 @@ export function getDb(): Firestore | null {
   return db;
 }
 
-export interface UserProfile {
-  companyId: string | null;
-  role: string | null;
-  isSuperAdmin: boolean;
-}
-
-/** users/{uid} carries companyId + role (see Easy2Bill firestore.rules). */
-export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
-  const firestore = getDb();
-  if (!firestore) return null;
-  const snap = await getDoc(doc(firestore, "users", uid));
-  if (!snap.exists()) return null;
-  const data = snap.data();
-  return {
-    companyId: (data.companyId as string) ?? null,
-    role: (data.role as string) ?? null,
-    isSuperAdmin: data.isSuperAdmin === true,
-  };
-}
-
 export interface CompanyTax {
   name: string;
   percentage: number;
@@ -102,11 +82,6 @@ export async function fetchCompanyProfile(companyId: string): Promise<CompanyPro
   };
 }
 
-export interface ClientOption {
-  id: string;
-  name: string;
-}
-
 /** Registry display name for a location (companies/{id}/locations/{loc}.name). */
 export interface LocationRegistryInfo {
   name: string | null;
@@ -131,26 +106,6 @@ export async function fetchLocationRegistry(
   } catch {
     return { name: null, timezone: null };
   }
-}
-
-export async function fetchLocationName(
-  companyId: string,
-  locationId: string,
-): Promise<string | null> {
-  return (await fetchLocationRegistry(companyId, locationId)).name;
-}
-
-/** companies/{companyId}/clients — used to pick the daily-invoice client. */
-export async function fetchClients(companyId: string): Promise<ClientOption[]> {
-  const firestore = getDb();
-  if (!firestore) return [];
-  const snap = await getDocs(
-    collection(firestore, COMPANIES_COLLECTION, companyId, "clients"),
-  );
-  return snap.docs
-    .map((d) => ({ id: d.id, name: (d.data().name as string) ?? "" }))
-    .filter((c) => c.name)
-    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export interface RosterStaff {

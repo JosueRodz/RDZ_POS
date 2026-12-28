@@ -53,6 +53,3 @@ export function nudgePrintWorker(): void {
   void startPrintWorker();
 }
 
-export function isPrintWorkerRunning(): boolean {
-  return timer !== null;
-}

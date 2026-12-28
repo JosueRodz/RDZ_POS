@@ -101,7 +101,7 @@ export async function verifyLeaseToken(lease: string): Promise<LeasePayloadInfo 
  * timestamp this terminal has ever seen, so winding the device clock back
  * cannot resurrect an expired lease.
  */
-export async function effectiveNowMs(): Promise<number> {
+async function effectiveNowMs(): Promise<number> {
   const now = Date.now();
   try {
     const stored = Number(await pos.kvGet(MAX_SEEN_KEY));

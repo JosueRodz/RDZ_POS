@@ -1,20 +1,4 @@
-import type { InventoryItem, Recipe } from "@/lib/types";
-
-export function recipeCostCents(recipe: Recipe, stockById: Record<string, InventoryItem>): number | null {
-  if (recipe.lines.length === 0) return null;
-  let total = 0;
-  for (const line of recipe.lines) {
-    const stock = stockById[line.stockItemId];
-    if (!stock) return null;
-    total += Math.round(line.quantity * stock.unitCostCents);
-  }
-  return total;
-}
-
-export function marginCents(priceCents: number, recipeCost: number | null): number | null {
-  if (recipeCost === null) return null;
-  return priceCents - recipeCost;
-}
+import type { Recipe } from "@/lib/types";
 
 /** Theoretical usage per stock item from sales × recipes. */
 export function theoreticalUsage(

@@ -2,9 +2,9 @@ import type { PaymentType, ReversalRecord, SaleRecord } from "@/lib/types";
 import { centsToDecimal, saleDiscountCents, saleGrossTotalCents } from "@/lib/money";
 import { addDaysToDateKey, dateKeyInTimezone, zonedMidnightForKey } from "@/lib/time/locationTz";
 
-export const PAYMENT_METHODS: PaymentType[] = ["cash", "card", "ath_movil"];
+const PAYMENT_METHODS: PaymentType[] = ["cash", "card", "ath_movil"];
 
-export const PAYMENT_LABELS: Record<PaymentType, string> = {
+const PAYMENT_LABELS: Record<PaymentType, string> = {
   cash: "Cash",
   card: "Card",
   ath_movil: "ATH Movil",

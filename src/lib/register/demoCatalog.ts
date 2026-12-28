@@ -1,7 +1,7 @@
 import { pos } from "@/lib/tauri";
 import type { CatalogItem, InventoryItem } from "@/lib/types";
 
-export const DEMO_CATALOG: CatalogItem[] = [
+const DEMO_CATALOG: CatalogItem[] = [
   {
     id: "demo-burger",
     name: "Burger",
@@ -100,7 +100,7 @@ export async function seedDemoCatalogIfEmpty(): Promise<void> {
   }
 }
 
-export const DEMO_INVENTORY: Omit<
+const DEMO_INVENTORY: Omit<
   InventoryItem,
   "createdAt" | "updatedAt" | "unitCostCents" | "parLevel"
 >[] = [

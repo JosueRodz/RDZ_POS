@@ -72,7 +72,7 @@ export function buildDiscountParts(kind: DiscountKind, value: string) {
     : { percent: null, fixedCents: parseDollarsToCents(value) };
 }
 
-export function validateDiscountValue(kind: DiscountKind, value: string, baseCents: number, t: (k: never) => string): string | null {
+function validateDiscountValue(kind: DiscountKind, value: string, baseCents: number, t: (k: never) => string): string | null {
   const parts = buildDiscountParts(kind, value);
   const amount = discountAmountCents(baseCents, { kind, percent: parts.percent, fixedCents: parts.fixedCents });
   const raw = kind === "percent" ? (parts.percent ?? 0) : (parts.fixedCents ?? 0);

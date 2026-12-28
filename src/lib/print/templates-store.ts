@@ -6,7 +6,6 @@ import {
   serializeTemplates,
   TEMPLATES_KEY,
   TEMPLATES_KEY_V2,
-  type TemplateKind,
   type Templates,
 } from "./templates";
 
@@ -31,11 +30,3 @@ export async function saveTemplates(templates: Templates): Promise<void> {
   await pos.kvSet(TEMPLATES_KEY_V2, serializeTemplates(templates));
 }
 
-/** Replace one kind with its built-in default and persist. */
-export async function resetTemplate(kind: TemplateKind): Promise<Templates> {
-  const current = await loadTemplates();
-  const next = cloneTemplates(current);
-  next[kind] = cloneTemplates(DEFAULT_TEMPLATES)[kind];
-  await saveTemplates(next);
-  return next;
-}

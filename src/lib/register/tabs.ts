@@ -20,7 +20,7 @@ import {
 const TABLE_LABEL_PREFIX = "Table ";
 export const TAKEOUT_LABEL = "Takeout";
 
-export const normalizeTableNumber = clampTableCount;
+const normalizeTableNumber = clampTableCount;
 
 export function tableLabelForNumber(number: unknown): string {
   return `${TABLE_LABEL_PREFIX}${normalizeTableNumber(number)}`;

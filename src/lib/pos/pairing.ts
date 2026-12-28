@@ -13,7 +13,7 @@ import { pos } from "@/lib/tauri";
  * Phase 1; verified/enforced in the lease phase).
  */
 
-export const TERMINAL_TOKEN_KEY = "terminalToken:v1";
+const TERMINAL_TOKEN_KEY = "terminalToken:v1";
 
 export interface StoredPairing {
   token: string;
@@ -138,19 +138,6 @@ export async function loadStoredPairing(): Promise<StoredPairing | null> {
   } catch {
     return null;
   }
-}
-
-/** Refresh lease/token-scope fields after a successful token exchange. */
-export async function updateStoredPairingFromToken(result: TokenExchangeResult): Promise<void> {
-  const existing = await loadStoredPairing();
-  if (!existing) return;
-  await saveStoredPairing({
-    ...existing,
-    companyId: result.companyId,
-    locationId: result.locationId,
-    terminalId: result.terminalId,
-    lease: result.lease,
-  });
 }
 
 export async function clearStoredPairing(): Promise<void> {
