@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { MIN_PIN_LENGTH, PinPad } from "./StaffGateScreen";
+import loginWelcomeUrl from "@/assets/rdz-pos-login-welcome-v2.jpg";
 import { PairingWipeDialog } from "./PairingWipeDialog";
 import { useI18n } from "@/lib/i18n";
 import { usePinKeyboard } from "@/lib/hooks/usePinKeyboard";
@@ -214,26 +215,28 @@ export function LoginScreen() {
 
   function loginShell(content: ReactNode) {
     return (
-      <div className="flex min-h-dvh w-full items-center justify-center overflow-y-auto bg-linear-to-br from-orange-50 to-white p-6">
-        <div className="flex max-h-[calc(100dvh-3rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-xl">
-          <div className="shrink-0 bg-[#f8ebdc] px-8 py-6 text-center">
+      <div className="flex min-h-dvh w-full items-center justify-center overflow-y-auto bg-linear-to-br from-orange-50 to-white p-4 sm:p-6">
+        <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-xl md:flex-row">
+          <div className="relative h-56 shrink-0 overflow-hidden bg-[#f8ebdc] sm:h-64 md:h-auto md:w-2/5">
             <img
-              src="/rdz-pos-mascot-concept.webp"
+              src={loginWelcomeUrl}
               alt="RDZ POS"
-              className="mx-auto mb-3 h-44 w-auto [mask-image:linear-gradient(to_bottom,black_85%,transparent)]"
+              className="absolute inset-0 h-full w-full object-cover object-center"
             />
-            <span className="mb-2 block w-full text-2xl font-bold text-gray-900">
-              RDZ POS — {t("login.welcome")}
-            </span>
-            <p className="w-full text-sm text-gray-400">{t("login.subtitle")}</p>
           </div>
-
-          {content}
-
-          <div className="flex shrink-0 items-center justify-center border-t border-gray-100 bg-gray-50 px-8 py-4">
-            <p className="w-full text-center text-[11px] text-gray-400">
-              {t("login.footer", { year: new Date().getFullYear() })}
-            </p>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="shrink-0 px-6 pt-6 text-center">
+              <span className="block text-2xl font-bold text-gray-900">
+                RDZ POS — {t("login.welcome")}
+              </span>
+              <p className="mt-1 w-full text-sm text-gray-400">{t("login.subtitle")}</p>
+            </div>
+            {content}
+            <div className="shrink-0 border-t border-gray-100 bg-gray-50 px-6 py-3">
+              <p className="text-center text-[11px] text-gray-400">
+                {t("login.footer", { year: new Date().getFullYear() })}
+              </p>
+            </div>
           </div>
         </div>
       </div>
@@ -244,7 +247,7 @@ export function LoginScreen() {
     return (
       <div
         className={`flex min-h-0 flex-1 flex-col justify-start ${
-          compact ? "gap-4 overflow-y-auto p-6" : "gap-5 overflow-hidden p-8"
+          compact ? "gap-4 overflow-y-auto p-6" : "gap-4 overflow-y-auto p-6"
         }`}
       >
         {children}

@@ -232,14 +232,21 @@ pub fn confirm_pending_receiving_conn(
 
     for line in &edited_lines {
         let stock_id = line.stock_item_id.as_ref().unwrap();
-        // fetch stock item for unit/cost
-        let (qty, unit): (f64, String) = tx
+        // fetch stock item for unit/cost — a proposed id from the agent may not
+        // exist locally (e.g. demo-seed ids); fail with an actionable message.
+        let stock_row: Option<(f64, String)> = tx
             .query_row(
                 "SELECT quantity, unit FROM inventory_items WHERE id = ?1",
                 params![stock_id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
+            .optional()
             .map_err(|e| e.to_string())?;
+        let (qty, unit) = stock_row.ok_or_else(|| {
+            format!(
+                "Stock item {stock_id} not found on this terminal — assign a local stock item before confirming"
+            )
+        })?;
         let new_qty = qty + line.converted_qty;
         tx.execute(
             "UPDATE inventory_items SET quantity = ?1, unit_cost_cents = ?2, updated_at = ?3 WHERE id = ?4",
@@ -599,6 +606,30 @@ mod tests {
         assert!(find_duplicate_fingerprint_conn(&conn, &pr.fingerprint, Some("pr-1")).unwrap().is_none());
         let other_fp = fingerprint_for("Other", Some("INV-1"), None, 1000);
         assert!(find_duplicate_fingerprint_conn(&conn, &other_fp, None).unwrap().is_none());
+    }
+
+    #[test]
+    fn confirm_rejects_unknown_stock_item_with_clear_error() {
+        let conn = test_conn();
+        let mut pr = sample_pending("pr-1", "Sysco", Some("INV-1"), None, 1000);
+        pr.lines[0].stock_item_id = Some("inv-ghost".into());
+        pr.lines[0].match_flag = "matched".into();
+        upsert_pending_receiving_conn(&conn, &pr).unwrap();
+
+        let err = confirm_pending_receiving_conn(
+            &conn,
+            "pr-1",
+            "mgr-1",
+            pr.lines.clone(),
+            vec![],
+            None,
+        )
+        .unwrap_err();
+        assert!(err.contains("inv-ghost"), "error should name the item: {err}");
+        assert!(err.contains("not found on this terminal"), "error should be actionable: {err}");
+        // Rolled back: still pending, no movements written.
+        let after = get_pending_receiving_conn(&conn, "pr-1").unwrap().unwrap();
+        assert_eq!(after.status, "pending");
     }
 
     #[test]

@@ -15,7 +15,7 @@ function normalizePending(
   return {
     id: (data.id as string) ?? id,
     companyId: (data.companyId as string) ?? companyId,
-    locationId: (data.locationId as string) ?? fallbackLocationId,
+    locationId: (data.locationId as string) || fallbackLocationId,
     supplierName: (data.supplierName as string) ?? (data.supplier as string) ?? "Unknown",
     customVendorId: (data.customVendorId as string) ?? null,
     invoiceNumber: (data.invoiceNumber as string) ?? null,
@@ -63,18 +63,30 @@ export async function syncPendingReceivings(
         fallbackLocationId: locationId,
       });
     }
+    let succeeded = 0;
+    let lastError: unknown = null;
     for (const { path, fallbackLocationId } of paths) {
-      const snap = await getDocs(collection(db, path));
-      for (const docSnap of snap.docs) {
-        const pr = normalizePending(
-          docSnap.id,
-          docSnap.data() as Record<string, unknown>,
-          companyId,
-          fallbackLocationId,
-        );
-        merged.set(pr.id, pr);
+      try {
+        const snap = await getDocs(collection(db, path));
+        succeeded++;
+        for (const docSnap of snap.docs) {
+          const pr = normalizePending(
+            docSnap.id,
+            docSnap.data() as Record<string, unknown>,
+            companyId,
+            fallbackLocationId,
+          );
+          merged.set(pr.id, pr);
+        }
+      } catch (e) {
+        // Per-path tolerance: paired terminals are denied on the legacy
+        // company-level path by design (terminal claims cover only the
+        // per-location path). One readable path is enough to sync.
+        lastError = e;
+        console.warn("[pending sync] path failed, continuing with others:", path, e);
       }
     }
+    if (succeeded === 0 && lastError) throw lastError;
     let count = 0;
     for (const pr of merged.values()) {
       await pos.upsertPendingReceiving(pr);

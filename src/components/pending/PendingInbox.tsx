@@ -113,7 +113,7 @@ export function PendingInbox() {
   const onConfirm = async (pr: PendingReceiving) => {
     const lines = editLines[pr.id] ?? pr.lines;
     // validate no unmatched
-    const unmatched = lines.filter((l) => !l.stockItemId);
+    const unmatched = lines.filter((l) => !l.stockItemId || !invById[l.stockItemId]);
     if (unmatched.length > 0) {
       toast.error(t("pending.unmatchedRemaining" as never) ?? "Assign all lines to stock items");
       return;
@@ -263,7 +263,9 @@ export function PendingInbox() {
         <div className="space-y-3">
           {items.map((pr) => {
             const lines = editLines[pr.id] ?? pr.lines;
-            const unmatched = lines.filter((l) => l.matchFlag === "unmatched" || !l.stockItemId).length;
+            const unmatched = lines.filter(
+              (l) => l.matchFlag === "unmatched" || !l.stockItemId || !invById[l.stockItemId],
+            ).length;
             const isDup = dupWarnings[pr.id];
             const isExpanded = expanded === pr.id;
             return (

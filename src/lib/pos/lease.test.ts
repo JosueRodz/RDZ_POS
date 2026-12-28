@@ -80,7 +80,15 @@ describe("verifyLeaseToken", () => {
     const verified = await verifyLeaseToken(token);
     expect(verified?.validUntil).toBe("2027-06-01T00:00:00.000Z");
 
-    const tampered = token.slice(0, -2) + (token.endsWith("A") ? "B" : "A") + token.slice(-1);
+    // Flip an early signature char (fully significant bits) to a guaranteed
+    // different char — flipping near the end can be a no-op because the
+    // final Ed25519 scalar byte is range-limited, making the "tampered"
+    // token identical to the original about 1 time in 8.
+    const sigStart = token.lastIndexOf(".") + 1;
+    const flipIndex = sigStart + 10;
+    const flipped = token[flipIndex] === "A" ? "B" : "A";
+    const tampered = token.slice(0, flipIndex) + flipped + token.slice(flipIndex + 1);
+    expect(tampered).not.toBe(token);
     expect(await verifyLeaseToken(tampered)).toBeNull();
   });
 
