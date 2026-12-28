@@ -23,6 +23,8 @@ export async function currentVersion(): Promise<string | null> {
   }
 }
 
+// Manual check used by Settings → App updates; AppShell also checks silently
+// at launch (and daily) to show the update-available banner.
 export async function checkForUpdate(): Promise<{
   latest: string;
   current: string;
