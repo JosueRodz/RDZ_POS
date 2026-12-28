@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/lib/i18n";
 import { usePinKeyboard } from "@/lib/hooks/usePinKeyboard";
-import { endTerminalSession } from "@/lib/session/bootstrap";
 import { pos } from "@/lib/tauri";
 import type { StaffRecord } from "@/lib/types";
 import { useSession } from "@/store/session";
@@ -59,6 +58,7 @@ export function StaffGateScreen() {
   const t = useI18n((s) => s.t);
   const session = useSession((s) => s.session);
   const setStaff = useSession((s) => s.setStaff);
+  const lockStaff = useSession((s) => s.lockStaff);
   const [staff, setStaffList] = useState<StaffRecord[]>([]);
   const [phase, setPhase] = useState<GatePhase>({ step: "select" });
   const [pin, setPin] = useState("");
@@ -169,7 +169,7 @@ export function StaffGateScreen() {
             ))}
           </div>
         )}
-        <Button variant="ghost" onClick={() => void endTerminalSession()}>
+        <Button variant="ghost" onClick={() => lockStaff()}>
           {t("common.signOut")}
         </Button>
       </div>

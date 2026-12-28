@@ -71,6 +71,18 @@ export function firebaseConfigured(): boolean {
   return resolveConfig() !== null;
 }
 
+/**
+ * Base URL for Easy2Bill terminal-pairing endpoints:
+ * saved connector override -> VITE_EASY2BILL_API_BASE_URL -> production.
+ */
+export function getApiBaseUrl(): string {
+  const raw =
+    connectorConfig?.apiBaseUrl ??
+    (import.meta.env.VITE_EASY2BILL_API_BASE_URL as string | undefined) ??
+    "https://easy2bill.com";
+  return raw.replace(/\/+$/, "");
+}
+
 export function getFirebaseApp(): FirebaseApp | null {
   const config = resolveConfig();
   if (!config) return null;

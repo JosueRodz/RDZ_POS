@@ -25,3 +25,8 @@ export type PosCollectionName =
 export function companyCollection(companyId: string, name: string): string {
   return `${COMPANIES_COLLECTION}/${companyId}/${name}`;
 }
+
+/** Per-location operational collection path (Phase 2 writers' target). */
+export function locationCollection(companyId: string, locationId: string, name: string): string {
+  return `${COMPANIES_COLLECTION}/${companyId}/locations/${locationId}/${name}`;
+}

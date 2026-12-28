@@ -40,7 +40,7 @@ export function PendingInbox() {
     }
     setLoading(true);
     try {
-      const n = await syncPendingReceivings(session.companyId);
+      const n = await syncPendingReceivings(session.companyId, session.locationId);
       toast.success(n > 0 ? `Synced ${n} receivings` : "Inbox up to date");
       await load(false);
     } catch (e) {
@@ -54,7 +54,7 @@ export function PendingInbox() {
     setLoading(true);
     try {
       if (withSync && session?.companyId) {
-        await syncPendingReceivings(session.companyId);
+        await syncPendingReceivings(session.companyId, session.locationId);
       }
       const [list, inv] = await Promise.all([
         pos.listPendingReceivings(active, 100),

@@ -1,95 +1,168 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { applyConnectorConfig, firebaseConfigured } from "@/lib/firebase/config";
-import { getAuthInstance, watchTerminalAuth } from "@/lib/firebase/auth";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { applyConnectorConfig } from "@/lib/firebase/config";
+import { getAuthInstance } from "@/lib/firebase/auth";
 import { loadConnector } from "@/lib/connector/persist";
-import { restoreSession, startTerminalSession } from "@/lib/session/bootstrap";
 import { useSession } from "@/store/session";
-import { LoginScreen } from "./LoginScreen";
 import { useI18n } from "@/lib/i18n";
 
+// Lazy: LoginScreen pulls StaffGateScreen/AccountSection, which pull the
+// session bootstrap (and with it Firestore) — keep them off the boot graph.
+const LoginScreen = lazy(() =>
+  import("./LoginScreen").then((m) => ({ default: m.LoginScreen })),
+);
+
+interface LockedInfo {
+  companyId: string;
+  locationId: string;
+  terminalId: string;
+}
+
 /**
- * Boot sequence:
- * 1. restore session from kv (staffId always cleared — PIN required per launch);
- *    stored dev sessions are invalidated and forced to account sign-in
- * 2. restored sessions must still match a live Firebase auth user
- * 3. no session + Firebase configured (always, via baked production) → silent
- *    sign-in if a persisted Easy2Bill user exists, else account screen.
- *    The app never falls back to a seeded dev session.
+ * Boot sequence (pairing is the only authentication):
+ * 1. Apply saved connector config (restart-to-apply), then load bootstrap.
+ * 2. Paired terminal: exchange token → custom-token sign-in → paired session.
+ *    Revoked token → terminal-locked screen. Network failure with a cached
+ *    Firebase session for this terminal → proceed offline (sync queues).
+ * 3. No token (fresh install or legacy password session invalidated by
+ *    restoreSession) → pairing wizard in LoginScreen.
  */
 export function SessionGate({ children }: { children: ReactNode }) {
   const t = useI18n((s) => s.t);
   const session = useSession((s) => s.session);
-  const clearSession = useSession((s) => s.clearSession);
   const [ready, setReady] = useState(false);
+  const [lockedInfo, setLockedInfo] = useState<LockedInfo | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    let unsubscribe: (() => void) | null = null;
     let cancelled = false;
-
-    (async () => {
+    void (async () => {
       // Restart-to-apply: a saved connector overrides build-time env config
       // and must be in place before the first Firebase call.
       applyConnectorConfig(await loadConnector());
-
-      const restored = await restoreSession();
+      const pairing = await import("@/lib/pos/pairing");
+      const bootstrap = await import("@/lib/session/bootstrap");
       if (cancelled) return;
 
-      if (restored) {
-        const auth = getAuthInstance();
-        if (auth?.currentUser && auth.currentUser.uid === restored.userId) {
-          setReady(true);
+      const stored = await pairing.loadStoredPairing();
+      if (stored?.token) {
+        try {
+          await bootstrap.startPairedSession();
+          if (!cancelled) setReady(true);
           return;
-        }
-        if (!auth) {
-          clearSession();
-          setReady(true);
-          return;
-        }
-        unsubscribe = watchTerminalAuth((user) => {
+        } catch (err) {
           if (cancelled) return;
-          if (!user || user.uid !== restored.userId) clearSession();
+          if (!pairing.isRevokedError(err)) {
+            // Offline-tolerant boot: exchange unreachable, but a cached
+            // Firebase session for this terminal lets the register proceed.
+            const restored = await bootstrap.restoreSession();
+            const authUser = getAuthInstance()?.currentUser;
+            if (restored && authUser?.uid === stored.terminalId) {
+              setReady(true);
+              return;
+            }
+          }
+          setLockedInfo({
+            companyId: stored.companyId,
+            locationId: stored.locationId,
+            terminalId: stored.terminalId,
+          });
           setReady(true);
-          unsubscribe?.();
-          unsubscribe = null;
-        });
-        return;
+          return;
+        }
       }
 
-      if (firebaseConfigured()) {
-        unsubscribe = watchTerminalAuth((user) => {
-          if (cancelled) {
-            return;
-          }
-          unsubscribe?.();
-          unsubscribe = null;
-          if (user) {
-            startTerminalSession(user.uid)
-              .catch(() => clearSession())
-              .finally(() => !cancelled && setReady(true));
-          } else {
-            setReady(true);
-          }
-        });
-        return;
-      }
-
-      // No fallback session: LoginScreen shows the Easy2Bill account step.
+      await bootstrap.restoreSession();
       if (!cancelled) setReady(true);
     })();
-
     return () => {
       cancelled = true;
-      unsubscribe?.();
     };
-  }, [clearSession]);
+  }, [attempt]);
 
-  if (!ready) {
+  const splash = (
+    <div className="flex h-screen items-center justify-center bg-linear-to-br from-orange-50 to-white text-lg text-gray-500">
+      RDZ POS — {t("common.loading")}
+    </div>
+  );
+  if (!ready) return splash;
+
+  if (lockedInfo && !session?.staffId) {
     return (
-      <div className="flex h-screen items-center justify-center bg-linear-to-br from-orange-50 to-white text-lg text-gray-500">
-        RDZ POS — {t("common.loading")}
-      </div>
+      <TerminalLockedScreen
+        info={lockedInfo}
+        onRetry={() => setAttempt((a) => a + 1)}
+        onRepair={async () => {
+          const pairing = await import("@/lib/pos/pairing");
+          const bootstrap = await import("@/lib/session/bootstrap");
+          await bootstrap.clearPairedSession();
+          await pairing.clearStoredPairing();
+          setLockedInfo(null);
+        }}
+      />
     );
   }
-  if (!session?.staffId) return <LoginScreen />;
+
+  if (!session?.staffId) {
+    return (
+      <Suspense fallback={splash}>
+        <LoginScreen />
+      </Suspense>
+    );
+  }
   return <>{children}</>;
+}
+
+function TerminalLockedScreen({
+  info,
+  onRetry,
+  onRepair,
+}: {
+  info: LockedInfo;
+  onRetry: () => void;
+  onRepair: () => Promise<void>;
+}) {
+  const t = useI18n((s) => s.t);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="flex min-h-dvh w-full items-center justify-center bg-linear-to-br from-orange-50 to-white p-6">
+      <div className="w-full max-w-md rounded-2xl border border-gray-100 bg-white p-8 shadow-xl">
+        <h1 className="text-center text-xl font-bold text-gray-900">
+          {t("pairing.lockedTitle")}
+        </h1>
+        <p className="mt-2 text-center text-sm text-gray-500">{t("pairing.lockedDesc")}</p>
+        <div className="mt-5 space-y-2 rounded-xl bg-gray-50 p-4 font-mono text-xs text-gray-600">
+          <p>
+            {t("pairing.companyId")}: {info.companyId || "—"}
+          </p>
+          <p>
+            {t("pairing.locationId")}: {info.locationId || "—"}
+          </p>
+          <p>
+            {t("pairing.terminalId")}: {info.terminalId || "—"}
+          </p>
+        </div>
+        <div className="mt-6 flex flex-col gap-2">
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={onRetry}
+            className="h-auto w-full rounded-xl py-3 font-bold"
+          >
+            {t("pairing.retry")}
+          </Button>
+          <Button
+            disabled={busy}
+            className="h-auto w-full rounded-xl bg-orange-500 py-3 font-bold text-white hover:bg-orange-600 disabled:opacity-50"
+            onClick={() => {
+              setBusy(true);
+              void onRepair().finally(() => setBusy(false));
+            }}
+          >
+            {t("pairing.repair")}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 }

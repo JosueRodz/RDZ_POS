@@ -45,6 +45,12 @@ import type {
   StockMovement,
 } from "@/lib/types";
 import { useSession } from "@/store/session";
+import {
+  addDaysToDateKey,
+  dateKeyInTimezone,
+  startOfDayInTimezone,
+  zonedMidnightForKey,
+} from "@/lib/time/locationTz";
 
 type RangeKey = "today" | "7d" | "30d" | "month";
 
@@ -137,31 +143,21 @@ function startOfDay(value: Date): Date {
   return new Date(value.getFullYear(), value.getMonth(), value.getDate());
 }
 
-function rangeStartFor(key: RangeKey, now: Date): Date {
-  const start = startOfDay(now);
-  if (key === "today") return start;
-
-  if (key === "month") {
-    return new Date(now.getFullYear(), now.getMonth(), 1);
-  }
-
-  start.setDate(start.getDate() - (key === "7d" ? 6 : 29));
-  return start;
+function rangeStartFor(key: RangeKey, now: Date, timeZone?: string | null): Date {
+  const todayKey = dateKeyInTimezone(now, timeZone);
+  if (key === "today") return zonedMidnightForKey(todayKey, timeZone);
+  if (key === "month") return zonedMidnightForKey(`${todayKey.slice(0, 7)}-01`, timeZone);
+  return zonedMidnightForKey(addDaysToDateKey(todayKey, key === "7d" ? -6 : -29), timeZone);
 }
 
-function previousRangeFor(key: RangeKey, now: Date): [Date, Date] {
-  const start = rangeStartFor(key, now);
-
+function previousRangeFor(key: RangeKey, now: Date, timeZone?: string | null): [Date, Date] {
+  const start = rangeStartFor(key, now, timeZone);
+  const startKey = dateKeyInTimezone(start, timeZone);
   if (key === "today") {
-    const previousStart = new Date(start);
-    previousStart.setDate(previousStart.getDate() - 1);
-    return [previousStart, start];
+    return [zonedMidnightForKey(addDaysToDateKey(startKey, -1), timeZone), start];
   }
-
-  const days = key === "7d" ? 7 : key === "30d" ? 30 : Math.max(now.getDate(), 1);
-  const previousStart = new Date(start);
-  previousStart.setDate(previousStart.getDate() - days);
-  return [previousStart, start];
+  const days = key === "7d" ? 7 : key === "30d" ? 30 : Math.max(Number(startKey.slice(8, 10)), 1);
+  return [zonedMidnightForKey(addDaysToDateKey(startKey, -days), timeZone), start];
 }
 
 function salesInRange(sales: SaleRecord[], start: Date, end: Date): SaleRecord[] {
@@ -198,20 +194,20 @@ function buildTrend(
   key: RangeKey,
   locale: string,
   now: Date,
+  timeZone?: string | null,
 ): TrendPoint[] {
   const language = locale === "es" ? "es" : "en";
+  const tzOptions = timeZone ? { timeZone } : undefined;
 
   if (key === "today") {
+    const dayStart = startOfDayInTimezone(now, timeZone);
     return [0, 4, 8, 12, 16, 20].map((hour) => {
-      const start = new Date(now);
-      start.setHours(hour, 0, 0, 0);
-      const end = new Date(start);
-      end.setHours(hour + 4, 0, 0, 0);
-      const label = start.toLocaleTimeString(language, { hour: "numeric" });
-
+      const start = new Date(dayStart.getTime() + hour * 3_600_000);
+      const end = new Date(start.getTime() + 4 * 3_600_000);
+      const label = start.toLocaleTimeString(language, { hour: "numeric", ...tzOptions });
       return {
         label,
-        fullLabel: `${label} - ${end.toLocaleTimeString(language, { hour: "numeric" })}`,
+        fullLabel: `${label} - ${end.toLocaleTimeString(language, { hour: "numeric", ...tzOptions })}`,
         value: salesInRange(sales, start, end).reduce(
           (total, sale) => total + sale.totalCents,
           0,
@@ -221,14 +217,15 @@ function buildTrend(
   }
 
   const points: TrendPoint[] = [];
-  const cursor = rangeStartFor(key, now);
+  let cursorKey = dateKeyInTimezone(rangeStartFor(key, now, timeZone), timeZone);
 
-  while (cursor <= now) {
-    const next = new Date(cursor);
-    next.setDate(next.getDate() + 1);
+  while (zonedMidnightForKey(cursorKey, timeZone) <= now) {
+    const cursor = zonedMidnightForKey(cursorKey, timeZone);
+    const next = zonedMidnightForKey(addDaysToDateKey(cursorKey, 1), timeZone);
     const label = cursor.toLocaleDateString(language, {
       month: "short",
       day: "numeric",
+      ...tzOptions,
     });
 
     points.push({
@@ -237,6 +234,7 @@ function buildTrend(
         weekday: "short",
         month: "short",
         day: "numeric",
+        ...tzOptions,
       }),
       value: salesInRange(sales, cursor, next).reduce(
         (total, sale) => total + sale.totalCents,
@@ -244,7 +242,7 @@ function buildTrend(
       ),
     });
 
-    cursor.setDate(cursor.getDate() + 1);
+    cursorKey = addDaysToDateKey(cursorKey, 1);
   }
 
   return points;
@@ -487,14 +485,15 @@ export function ReportsScreen() {
   }, [loadReports]);
 
   const now = useMemo(() => new Date(), [sales, range]);
-  const rangeStart = useMemo(() => rangeStartFor(range, now), [range, now]);
+  const locationTimeZone = session?.locationTimezone ?? null;
+  const rangeStart = useMemo(() => rangeStartFor(range, now, locationTimeZone), [range, now, locationTimeZone]);
   const filteredSales = useMemo(
     () => salesInRange(sales, rangeStart, now),
     [sales, rangeStart, now],
   );
   const [previousStart, previousEnd] = useMemo(
-    () => previousRangeFor(range, now),
-    [range, now],
+    () => previousRangeFor(range, now, locationTimeZone),
+    [range, now, locationTimeZone],
   );
   const previousSales = useMemo(
     () => salesInRange(sales, previousStart, previousEnd),
@@ -506,8 +505,8 @@ export function ReportsScreen() {
     [previousSales],
   );
   const trend = useMemo(
-    () => buildTrend(sales, range, locale, now),
-    [sales, range, locale, now],
+    () => buildTrend(sales, range, locale, now, locationTimeZone),
+    [sales, range, locale, now, locationTimeZone],
   );
   const topItems = useMemo(() => aggregateItems(filteredSales), [filteredSales]);
   const staffNames = useMemo(() => {
@@ -612,7 +611,7 @@ export function ReportsScreen() {
   );
   const lowStock = useMemo(() => buildOrderList(stockItems), [stockItems]);
   const costBuckets = useMemo(() => {
-    const buckets = bucketRangeDays(range, now);
+    const buckets = bucketRangeDays(range, now, locationTimeZone);
     return buckets.map((b) => ({ ...b, revenue: 0, cost: costInBucket(rangeMoves, b.start, b.end) }));
   }, [range, now, rangeMoves]);
   // Align revenue per bucket with the existing sales trend labels.

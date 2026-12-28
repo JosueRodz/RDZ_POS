@@ -17,6 +17,8 @@ export interface Session {
   staffRole: StaffRole | null;
   devMode: boolean;
   companyName: string | null;
+  locationName?: string | null;
+  locationTimezone?: string | null;
   taxes: TaxRate[];
   tableCount: number;
 }

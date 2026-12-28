@@ -1,10 +1,4 @@
-import {
-  getAuth,
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  signOut,
-  type User,
-} from "firebase/auth";
+import { getAuth, signInWithCustomToken, signOut, type User } from "firebase/auth";
 import { getFirebaseApp } from "./config";
 
 export function getAuthInstance() {
@@ -12,23 +6,19 @@ export function getAuthInstance() {
   return app ? getAuth(app) : null;
 }
 
-export async function signInTerminal(email: string, password: string): Promise<User> {
+/**
+ * Paired-terminal sign-in: the Easy2Bill exchange endpoint mints a short-lived
+ * Firebase custom token bound to {companyId, locationId, terminalId}. This
+ * replaces email/password sign-in entirely (pairing is the only auth path).
+ */
+export async function signInWithTerminalCustomToken(customToken: string): Promise<User> {
   const auth = getAuthInstance();
   if (!auth) throw new Error("Firebase is not configured on this terminal");
-  const cred = await signInWithEmailAndPassword(auth, email, password);
+  const cred = await signInWithCustomToken(auth, customToken);
   return cred.user;
 }
 
 export async function signOutTerminal(): Promise<void> {
   const auth = getAuthInstance();
   if (auth) await signOut(auth);
-}
-
-export function watchTerminalAuth(cb: (user: User | null) => void): () => void {
-  const auth = getAuthInstance();
-  if (!auth) {
-    cb(null);
-    return () => {};
-  }
-  return onAuthStateChanged(auth, cb);
 }

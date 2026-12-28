@@ -14,6 +14,8 @@ export interface ConnectorConfig {
   appId: string;
   emulatorHost: string;
   emulatorPort: number;
+  /** Easy2Bill web origin for pairing/token endpoints (optional override). */
+  apiBaseUrl?: string;
   savedAt: number;
 }
 
@@ -63,6 +65,7 @@ export function parseConnectorConfig(raw: string | null): ConnectorConfig | null
       appId,
       emulatorHost: nonEmptyString(data.emulatorHost) ?? DEFAULT_EMULATOR_HOST,
       emulatorPort: clampPort(data.emulatorPort),
+      apiBaseUrl: nonEmptyString(data.apiBaseUrl) ?? undefined,
       savedAt: typeof data.savedAt === "number" ? data.savedAt : 0,
     };
   } catch {

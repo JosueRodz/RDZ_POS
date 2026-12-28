@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { MIN_PIN_LENGTH, PinPad } from "./StaffGateScreen";
-import { AccountSection } from "@/components/connector/AccountSection";
+import { PairingWipeDialog } from "./PairingWipeDialog";
 import { useI18n } from "@/lib/i18n";
 import { usePinKeyboard } from "@/lib/hooks/usePinKeyboard";
 import { pos } from "@/lib/tauri";
@@ -14,8 +14,6 @@ type LoginPhase =
   | { step: "verify"; staff: StaffRecord }
   | { step: "setup"; staff: StaffRecord }
   | { step: "confirm"; staff: StaffRecord; firstPin: string };
-
-type WizardStep = "account" | "staff";
 
 export function LoginScreen() {
   const t = useI18n((s) => s.t);
@@ -30,13 +28,47 @@ export function LoginScreen() {
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const [wizardStep, setWizardStep] = useState<WizardStep>(
-    session ? "staff" : "account",
-  );
+  // Pairing is the only authentication: no session yet → pairing form;
+  // paired session → staff profile/PIN flow below.
+  const wizardStep = session ? "staff" : "pairing";
+  const [pairCompanyId, setPairCompanyId] = useState("");
+  const [pairCode, setPairCode] = useState("");
+  const [pairingBusy, setPairingBusy] = useState(false);
+  const [wipeOpen, setWipeOpen] = useState(false);
 
-  useEffect(() => {
-    setWizardStep(session ? "staff" : "account");
-  }, [session]);
+  async function finishPairing(wipe: boolean) {
+    setPairingBusy(true);
+    setError(null);
+    try {
+      const bootstrap = await import("@/lib/session/bootstrap");
+      await bootstrap.completePairing(wipe);
+      setWipeOpen(false);
+      // Session is set by startPairedSession → staff flow renders next.
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPairingBusy(false);
+    }
+  }
+
+  async function onPair() {
+    if (pairingBusy) return;
+    setPairingBusy(true);
+    setError(null);
+    try {
+      const bootstrap = await import("@/lib/session/bootstrap");
+      const { needsWipePrompt } = await bootstrap.beginPairing(pairCompanyId, pairCode);
+      if (needsWipePrompt) {
+        setWipeOpen(true);
+        return;
+      }
+      await bootstrap.completePairing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPairingBusy(false);
+    }
+  }
 
   const loadStaff = useCallback(async () => {
     try {
@@ -280,20 +312,54 @@ export function LoginScreen() {
     );
   }
 
-  if (wizardStep === "account") {
+  if (wizardStep === "pairing") {
     return loginShell(
       loginForm(
         <>
           <div className="text-center">
             <span className="mb-1 block text-lg font-bold text-gray-900">
-              Terminal sign-in
+              {t("pairing.title")}
             </span>
-            <p className="text-sm text-gray-400">
-              Sign in with your company-scoped Easy2Bill account to load the
-              roster and start syncing.
-            </p>
+            <p className="text-sm text-gray-400">{t("pairing.desc")}</p>
           </div>
-          <AccountSection />
+          <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
+            {t("pairing.companyId")}
+            <input
+              autoFocus
+              type="text"
+              value={pairCompanyId}
+              onChange={(e) => setPairCompanyId(e.target.value)}
+              className="h-11 w-full px-3 rounded-lg border border-gray-200 bg-gray-50 font-mono focus:bg-white focus:border-orange-300 outline-none"
+              autoComplete="off"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
+            {t("pairing.code")}
+            <input
+              type="text"
+              inputMode="numeric"
+              value={pairCode}
+              onChange={(e) => setPairCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              className="h-11 w-full px-3 rounded-lg border border-gray-200 bg-gray-50 font-mono text-center text-lg tracking-[0.3em] focus:bg-white focus:border-orange-300 outline-none"
+              maxLength={6}
+              autoComplete="one-time-code"
+            />
+          </label>
+          {error ? <p className="text-center text-sm font-medium text-destructive">{error}</p> : null}
+          <Button
+            className="h-auto w-full bg-orange-500 hover:bg-orange-600 text-white py-3 rounded-xl font-bold shadow-lg shadow-orange-200/40 disabled:opacity-50"
+            disabled={pairingBusy || !pairCompanyId.trim() || pairCode.length !== 6}
+            onClick={() => void onPair()}
+          >
+            {pairingBusy ? t("pairing.pairing") : t("pairing.pairButton")}
+          </Button>
+          <p className="text-center text-xs text-gray-400">{t("pairing.hint")}</p>
+          <PairingWipeDialog
+            open={wipeOpen}
+            busy={pairingBusy}
+            onWipe={() => void finishPairing(true)}
+            onKeep={() => void finishPairing(false)}
+          />
         </>,
         true,
       ),

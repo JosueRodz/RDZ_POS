@@ -184,9 +184,8 @@ describe("buildDailyInvoiceDraft", () => {
     userId: "user",
     terminalId: "term",
     locationId: "loc",
+    locationName: "Main St",
     staffId: "staff",
-    clientId: "cli-rdz",
-    clientName: "RDZ POS",
     createdAt: `${DAY}T20:00:00.000Z`,
     paidAt: `${DAY}T20:00:00.000Z`,
   };
@@ -204,7 +203,10 @@ describe("buildDailyInvoiceDraft", () => {
     expect(draft.items).toHaveLength(2);
     expect(draft.items[0].description).toBe("Cash sales (2 transactions)");
     expect(draft.items[0].unitPrice).toBe(150); // 10000 + 5000 cents, no tax/tip
-    expect(draft.clientId).toBe("cli-rdz");
+    expect(draft.clientId).toBeNull();
+    expect(draft.clientName).toBeNull();
+    expect(draft.locationName).toBe("Main St");
+    expect(draft.source).toBe("pos");
     expect(draft.issueDate).toBe(DAY);
     expect(draft.dueDate).toBe(DAY);
     expect(draft.subtotal).toBe(350);

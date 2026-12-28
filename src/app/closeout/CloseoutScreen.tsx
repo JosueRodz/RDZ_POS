@@ -20,9 +20,9 @@ import { formatMoney } from "@/lib/money";
 import { enqueueZReport } from "@/lib/print/kitchen";
 import { sameTabScope } from "@/lib/register/tabs";
 import { pos } from "@/lib/tauri";
+import { assertLeaseActive } from "@/lib/pos/lease";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/store/session";
-import { useSettings } from "@/store/settings";
 import type { CloseoutRecord, ReversalRecord, SaleRecord } from "@/lib/types";
 
 const FIELD_CLASS =
@@ -43,7 +43,6 @@ export function CloseoutScreen() {
   const t = useI18n((s) => s.t);
   const locale = useI18n((s) => s.locale);
   const session = useSession((s) => s.session);
-  const settings = useSettings((s) => s.settings);
   const navigate = useNavigate();
   const money = (cents: number) => formatMoney(cents, locale);
 
@@ -53,7 +52,9 @@ export function CloseoutScreen() {
   const [closeouts, setCloseouts] = useState<CloseoutRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [businessDate, setBusinessDate] = useState(todayBusinessDate());
+  const [businessDate, setBusinessDate] = useState(() =>
+    todayBusinessDate(new Date(), session?.locationTimezone),
+  );
   const [floatCents, setFloatState] = useState(0);
   const [thresholdCents, setThresholdState] = useState(100);
   const [floatInput, setFloatInput] = useState("0");
@@ -144,7 +145,7 @@ export function CloseoutScreen() {
   );
 
   const daySales = useMemo(() => {
-    const bounds = dayBounds(businessDate);
+    const bounds = dayBounds(businessDate, session?.locationTimezone);
     return sales.filter((sale) => isWithinDay(sale.createdAt, bounds));
   }, [sales, businessDate]);
 
@@ -201,6 +202,7 @@ export function CloseoutScreen() {
     if (!session?.staffId || countedCents === null) return;
     setSubmitting(true);
     try {
+      await assertLeaseActive();
       const createdAt = new Date().toISOString();
       const closeout: CloseoutRecord = {
         id: `clo-${crypto.randomUUID()}`,
@@ -230,9 +232,8 @@ export function CloseoutScreen() {
             userId: session.userId,
             terminalId: session.terminalId,
             locationId: session.locationId,
+            locationName: session.locationName ?? session.companyName ?? session.locationId,
             staffId: session.staffId,
-            clientId: settings.invoiceClient.clientId,
-            clientName: settings.invoiceClient.clientName,
             createdAt,
             paidAt: createdAt,
           }) as unknown as Record<string, unknown>)

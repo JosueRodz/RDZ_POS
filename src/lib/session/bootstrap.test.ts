@@ -57,7 +57,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import {
   ensureTerminalIds,
-  endTerminalSession,
+  clearPairedSession,
   restoreSession,
   startDevSession,
   syncRoster,
@@ -124,6 +124,36 @@ describe("restoreSession", () => {
     // Terminal identity survives so the real sign-in reuses the same ids.
     expect(kv.get("terminalId")).toBe(terminalId);
   });
+
+  it("invalidates legacy password sessions without a pairing token (force re-pair)", async () => {
+    kv.set("companyId", "comp-legacy");
+    kv.set("userId", "owner-uid");
+    kv.set("terminalId", "term-legacy");
+    kv.set("locationId", "loc-legacy");
+    kv.set("devMode", "0");
+
+    expect(await restoreSession()).toBeNull();
+    expect(kv.get("companyId")).toBeUndefined();
+    expect(kv.get("userId")).toBeUndefined();
+    expect(kv.get("terminalId")).toBe("term-legacy");
+  });
+
+  it("restores a paired session from kv when a terminal token is stored", async () => {
+    kv.set("companyId", "comp-1");
+    kv.set("userId", "term-1");
+    kv.set("terminalId", "term-1");
+    kv.set("locationId", "loc-1");
+    kv.set("devMode", "0");
+    kv.set(
+      "terminalToken:v1",
+      JSON.stringify({ token: "e2bterm_abc", companyId: "comp-1", locationId: "loc-1", terminalId: "term-1", lease: null }),
+    );
+
+    const restored = await restoreSession();
+    expect(restored?.companyId).toBe("comp-1");
+    expect(restored?.userId).toBe("term-1");
+    expect(restored?.staffId).toBeNull();
+  });
 });
 
 describe("syncRoster", () => {
@@ -132,11 +162,11 @@ describe("syncRoster", () => {
   });
 });
 
-describe("endTerminalSession", () => {
+describe("clearPairedSession", () => {
   it("clears kv scope but keeps terminal identity", async () => {
     await startDevSession();
     const terminalId = kv.get("terminalId");
-    await endTerminalSession();
+    await clearPairedSession();
     expect(useSession.getState().session).toBeNull();
     expect(kv.get("companyId")).toBeUndefined();
     expect(kv.get("terminalId")).toBe(terminalId);

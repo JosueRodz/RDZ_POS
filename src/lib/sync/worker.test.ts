@@ -131,12 +131,12 @@ describe("drainOutbox", () => {
     pushEntry("posSales", "sale-1", { id: "sale-1", total: 25.3, companyId: "comp-1" });
     pushEntry("posReversals", "rev-1", { id: "rev-1", type: "void" });
 
-    const result = await drainOutbox("comp-1");
+    const result = await drainOutbox("comp-1", "loc-1");
 
     expect(result).toEqual({ synced: 2, failed: 0, remaining: 0 });
     expect(state.writes.map((w) => w.path)).toEqual([
-      "companies/comp-1/posSales/sale-1",
-      "companies/comp-1/posReversals/rev-1",
+      "companies/comp-1/locations/loc-1/posSales/sale-1",
+      "companies/comp-1/locations/loc-1/posReversals/rev-1",
     ]);
     expect(state.writes[0].payload.total).toBe(25.3);
     expect(state.entries.every((e) => e.status === "synced")).toBe(true);
@@ -148,7 +148,7 @@ describe("drainOutbox", () => {
     pushEntry("posSales", "sale-1", { id: "sale-1", total: 10 });
 
     state.setDocFails = true;
-    await drainOutbox("comp-1");
+    await drainOutbox("comp-1", "loc-1");
     expect(state.writes).toHaveLength(0);
     expect(state.entries[0].attempts).toBe(1);
     expect(state.entries[0].lastError).toBe("unavailable");
@@ -157,20 +157,20 @@ describe("drainOutbox", () => {
     // backoff window elapses, connectivity returns
     state.now += 31_000;
     state.setDocFails = false;
-    const retry = await drainOutbox("comp-1");
+    const retry = await drainOutbox("comp-1", "loc-1");
 
     expect(retry.synced).toBe(1);
     expect(state.writes).toHaveLength(1);
-    expect(state.writes[0].path).toBe("companies/comp-1/posSales/sale-1");
+    expect(state.writes[0].path).toBe("companies/comp-1/locations/loc-1/posSales/sale-1");
   });
 
   it("respects the retry schedule (failed entries wait for backoff)", async () => {
     pushEntry("posSales", "sale-1", { id: "sale-1" });
     state.setDocFails = true;
-    await drainOutbox("comp-1");
+    await drainOutbox("comp-1", "loc-1");
 
     state.setDocFails = false;
-    const immediate = await drainOutbox("comp-1");
+    const immediate = await drainOutbox("comp-1", "loc-1");
     expect(immediate.synced).toBe(0);
     expect(state.writes).toHaveLength(0);
   });
@@ -188,7 +188,7 @@ describe("drainOutbox", () => {
       lastError: null,
     });
 
-    const result = await drainOutbox("comp-1");
+    const result = await drainOutbox("comp-1", "loc-1");
     expect(result).toEqual({ synced: 0, failed: 1, remaining: 1 });
     expect(state.writes).toHaveLength(0);
     expect(state.entries[0].lastError).toBeTruthy();
@@ -198,14 +198,28 @@ describe("drainOutbox", () => {
     pushEntry("posSales", "sale-1", { id: "sale-1" });
     state.dbAvailable = false;
 
-    const result = await drainOutbox("comp-1");
+    const result = await drainOutbox("comp-1", "loc-1");
     expect(result).toEqual({ synced: 0, failed: 0, remaining: -1 });
     expect(state.writes).toHaveLength(0);
     expect(state.entries[0].status).toBe("pending");
   });
 
+  it("payload locationId wins over the session location when routing", async () => {
+    pushEntry("posSales", "sale-9", { id: "sale-9", total: 1, companyId: "comp-1", locationId: "loc-other" });
+    pushEntry("posStaff", "staff-1", { id: "staff-1", name: "Ana" });
+    pushEntry("invoices", "INV1", { id: "INV1", locationId: "loc-other", source: "pos" });
+
+    const result = await drainOutbox("comp-1", "loc-1");
+    expect(result.synced).toBe(3);
+    expect(state.writes.map((w) => w.path)).toEqual([
+      "companies/comp-1/locations/loc-other/posSales/sale-9",
+      "companies/comp-1/posStaff/staff-1",
+      "companies/comp-1/invoices/INV1",
+    ]);
+  });
+
   it("empty outbox stays idle", async () => {
-    const result = await drainOutbox("comp-1");
+    const result = await drainOutbox("comp-1", "loc-1");
     expect(result).toEqual({ synced: 0, failed: 0, remaining: 0 });
     expect(useSync.getState().status).toBe("idle");
   });

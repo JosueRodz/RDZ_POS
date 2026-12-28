@@ -27,6 +27,7 @@ import {
   type ZReportData,
 } from "@/lib/print/tickets";
 import { orderDiscountCentsFor, subtotalCents } from "@/lib/money";
+import { assertLeaseActive } from "@/lib/pos/lease";
 import type { OrderDiscount } from "@/lib/types";
 
 function ticketLabel(tab: TabRecord): string {
@@ -77,6 +78,7 @@ export async function sendToKitchen(
   session: Session,
   lines: CartLine[],
 ): Promise<SendToKitchenResult> {
+  await assertLeaseActive();
   const unfired = unfiredLines(lines);
   if (unfired.length === 0) return { tab, firedCount: 0 };
   const isRefire = lines.some((line) => line.fired);
@@ -158,6 +160,7 @@ export interface CartReceiptInput {
 
 /** Pre-payment bill / check so the customer can review the open order. */
 export async function enqueueCartReceipt(input: CartReceiptInput): Promise<string> {
+  await assertLeaseActive();
   const cashierName = await resolveStaffName(input.staffId);
   const now = new Date();
   const data: ReceiptInput = {

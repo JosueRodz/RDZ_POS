@@ -107,6 +107,39 @@ export interface ClientOption {
   name: string;
 }
 
+/** Registry display name for a location (companies/{id}/locations/{loc}.name). */
+export interface LocationRegistryInfo {
+  name: string | null;
+  timezone: string | null;
+}
+
+/** Registry entry for a location (companies/{id}/locations/{loc}): name + timezone. */
+export async function fetchLocationRegistry(
+  companyId: string,
+  locationId: string,
+): Promise<LocationRegistryInfo> {
+  const firestore = getDb();
+  if (!firestore || !locationId) return { name: null, timezone: null };
+  try {
+    const snap = await getDoc(doc(firestore, COMPANIES_COLLECTION, companyId, "locations", locationId));
+    if (!snap.exists()) return { name: null, timezone: null };
+    const data = snap.data();
+    const name = typeof data.name === "string" && data.name.trim() ? data.name : null;
+    const timezone =
+      typeof data.timezone === "string" && data.timezone.trim() ? data.timezone : null;
+    return { name, timezone };
+  } catch {
+    return { name: null, timezone: null };
+  }
+}
+
+export async function fetchLocationName(
+  companyId: string,
+  locationId: string,
+): Promise<string | null> {
+  return (await fetchLocationRegistry(companyId, locationId)).name;
+}
+
 /** companies/{companyId}/clients — used to pick the daily-invoice client. */
 export async function fetchClients(companyId: string): Promise<ClientOption[]> {
   const firestore = getDb();

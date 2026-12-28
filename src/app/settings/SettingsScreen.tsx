@@ -34,7 +34,6 @@ import { DATE_FORMATS, formatDateTime, type DateFormat } from "@/lib/format/date
 import type { TaxRate } from "@/lib/money";
 import { tableNumberFromLabel } from "@/lib/register/tabs";
 import { loadSettings, saveOperationalSettings } from "@/lib/settings/persist";
-import { fetchClients, type ClientOption } from "@/lib/firebase/profile";
 import { LOCKED_CURRENCY } from "@/lib/settings/model";
 import { isTauri, pos } from "@/lib/tauri";
 import { UpdaterSection } from "@/components/UpdaterSection";
@@ -96,13 +95,11 @@ function GeneralSection({ onDirtyChange, onRegisterSave }: SectionProps) {
   const setLocale = useI18n((s) => s.setLocale);
   const t = useI18n((s) => s.t);
   const [saving, setSaving] = useState(false);
-  const [clients, setClients] = useState<ClientOption[]>([]);
 
   const saved = useMemo(
     () => ({
       dateFormat: settings.dateFormat,
       receiptFooter: settings.receiptFooter,
-      invoiceClient: settings.invoiceClient,
     }),
     [settings],
   );
@@ -112,21 +109,6 @@ function GeneralSection({ onDirtyChange, onRegisterSave }: SectionProps) {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
 
-  useEffect(() => {
-    if (!session || session.devMode) return;
-    fetchClients(session.companyId)
-      .then(setClients)
-      .catch(() => setClients([]));
-  }, [session]);
-
-  function pickClient(clientId: string) {
-    const found = clients.find((c) => c.id === clientId);
-    setDraft({
-      ...draft,
-      invoiceClient: { clientId, clientName: found?.name ?? "" },
-    });
-  }
-
   async function save(): Promise<boolean> {
     setSaving(true);
     try {
@@ -135,7 +117,6 @@ function GeneralSection({ onDirtyChange, onRegisterSave }: SectionProps) {
           ...settings,
           dateFormat: draft.dateFormat,
           receiptFooter: draft.receiptFooter,
-          invoiceClient: draft.invoiceClient,
         },
         session?.staffId ?? null,
       );
@@ -250,36 +231,6 @@ function GeneralSection({ onDirtyChange, onRegisterSave }: SectionProps) {
                 </option>
               ))}
             </select>
-          </div>
-          <div>
-            <label className={LABEL_CLASS}>{t("settings.dailyInvoiceClient")}</label>
-            {session && !session.devMode && clients.length > 0 ? (
-              <select
-                value={draft.invoiceClient.clientId}
-                onChange={(event) => pickClient(event.target.value)}
-                className={FIELD_CLASS}
-              >
-                <option value="">{t("settings.none")}</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type="text"
-                value={draft.invoiceClient.clientName}
-                readOnly
-                disabled
-                className={`${FIELD_CLASS} cursor-not-allowed`}
-                placeholder={
-                  session?.devMode
-                    ? t("settings.availableWhenConnected")
-                    : t("settings.noClientsFound")
-                }
-              />
-            )}
           </div>
         </div>
 

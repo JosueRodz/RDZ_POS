@@ -1,4 +1,10 @@
 import type { InventoryCount } from "@/lib/types";
+import {
+  addDaysToDateKey,
+  dateKeyInTimezone,
+  startOfDayInTimezone,
+  zonedMidnightForKey,
+} from "@/lib/time/locationTz";
 
 export interface WasteMovementIn {
   kind: string;
@@ -107,28 +113,34 @@ export interface DayBucket {
 }
 
 /** Daily buckets aligned with the sales trend: cost = purchases + waste. */
-export function bucketRangeDays(range: RangeKey, now: Date): { start: Date; end: Date; label: string; fullLabel: string }[] {
+export function bucketRangeDays(
+  range: RangeKey,
+  now: Date,
+  timeZone?: string | null,
+): { start: Date; end: Date; label: string; fullLabel: string }[] {
   const out: { start: Date; end: Date; label: string; fullLabel: string }[] = [];
+  const tzOptions = timeZone ? { timeZone } : undefined;
   if (range === "today") {
+    const dayStart = startOfDayInTimezone(now, timeZone);
     for (const hour of [0, 4, 8, 12, 16, 20]) {
-      const start = new Date(now);
-      start.setHours(hour, 0, 0, 0);
-      const end = new Date(start);
-      end.setHours(hour + 4, 0, 0, 0);
-      const label = start.toLocaleTimeString("en", { hour: "numeric" });
-      out.push({ start, end, label, fullLabel: `${label} - ${end.toLocaleTimeString("en", { hour: "numeric" })}` });
+      const start = new Date(dayStart.getTime() + hour * 3_600_000);
+      const end = new Date(start.getTime() + 4 * 3_600_000);
+      const label = start.toLocaleTimeString("en", { hour: "numeric", ...tzOptions });
+      out.push({ start, end, label, fullLabel: `${label} - ${end.toLocaleTimeString("en", { hour: "numeric", ...tzOptions })}` });
     }
     return out;
   }
-  const cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  if (range !== "month") cursor.setDate(cursor.getDate() - (range === "7d" ? 6 : 29));
-  else cursor.setDate(1);
-  while (cursor <= now) {
-    const next = new Date(cursor);
-    next.setDate(next.getDate() + 1);
-    const label = cursor.toLocaleDateString("en", { month: "short", day: "numeric" });
-    out.push({ start: new Date(cursor), end: next, label, fullLabel: cursor.toLocaleDateString("en", { weekday: "short", month: "short", day: "numeric" }) });
-    cursor.setDate(cursor.getDate() + 1);
+  const todayKey = dateKeyInTimezone(now, timeZone);
+  let cursorKey =
+    range === "month"
+      ? `${todayKey.slice(0, 7)}-01`
+      : addDaysToDateKey(todayKey, range === "7d" ? -6 : -29);
+  while (zonedMidnightForKey(cursorKey, timeZone) <= now) {
+    const cursor = zonedMidnightForKey(cursorKey, timeZone);
+    const next = zonedMidnightForKey(addDaysToDateKey(cursorKey, 1), timeZone);
+    const label = cursor.toLocaleDateString("en", { month: "short", day: "numeric", ...tzOptions });
+    out.push({ start: cursor, end: next, label, fullLabel: cursor.toLocaleDateString("en", { weekday: "short", month: "short", day: "numeric", ...tzOptions }) });
+    cursorKey = addDaysToDateKey(cursorKey, 1);
   }
   return out;
 }

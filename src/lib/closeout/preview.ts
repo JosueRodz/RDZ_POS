@@ -1,5 +1,6 @@
 import type { PaymentType, ReversalRecord, SaleRecord } from "@/lib/types";
 import { centsToDecimal, saleDiscountCents, saleGrossTotalCents } from "@/lib/money";
+import { addDaysToDateKey, dateKeyInTimezone, zonedMidnightForKey } from "@/lib/time/locationTz";
 
 export const PAYMENT_METHODS: PaymentType[] = ["cash", "card", "ath_movil"];
 
@@ -17,16 +18,17 @@ export interface DayBounds {
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Local-midnight bounds for a business date. Sales store UTC ISO; the day is
- * defined by the terminal's local calendar, matching how staff close a day. */
-export function dayBounds(businessDate: string): DayBounds {
+/** Midnight bounds for a business date. Sales store UTC ISO; the day is
+ * defined by the location timezone (device-local when none configured). */
+export function dayBounds(businessDate: string, timeZone?: string | null): DayBounds {
   if (!DATE_ONLY.test(businessDate)) {
     throw new Error(`Invalid business date: ${businessDate}`);
   }
-  const [year, month, day] = businessDate.split("-").map(Number);
-  const start = new Date(year, month - 1, day);
-  const end = new Date(year, month - 1, day + 1);
-  return { businessDate, start, end };
+  return {
+    businessDate,
+    start: zonedMidnightForKey(businessDate, timeZone),
+    end: zonedMidnightForKey(addDaysToDateKey(businessDate, 1), timeZone),
+  };
 }
 
 export function isWithinDay(value: string, bounds: DayBounds): boolean {
@@ -34,9 +36,8 @@ export function isWithinDay(value: string, bounds: DayBounds): boolean {
   return !Number.isNaN(time) && time >= bounds.start.getTime() && time < bounds.end.getTime();
 }
 
-export function todayBusinessDate(now: Date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+export function todayBusinessDate(now: Date = new Date(), timeZone?: string | null): string {
+  return dateKeyInTimezone(now, timeZone);
 }
 
 export interface CloseoutPreviewInput {
@@ -195,9 +196,11 @@ export interface DailyInvoiceDraft {
   userId: string;
   terminalId: string;
   locationId: string;
+  locationName: string;
+  source: "pos";
   staffId: string;
-  clientId: string;
-  clientName: string;
+  clientId: string | null;
+  clientName: string | null;
   issueDate: string;
   dueDate: string;
   businessDate: string;
@@ -228,9 +231,8 @@ export interface InvoiceDraftStamps {
   userId: string;
   terminalId: string;
   locationId: string;
+  locationName: string;
   staffId: string;
-  clientId: string;
-  clientName: string;
   createdAt: string;
   paidAt: string;
 }
@@ -297,9 +299,11 @@ export function buildDailyInvoiceDraft(
     userId: stamps.userId,
     terminalId: stamps.terminalId,
     locationId: stamps.locationId,
+    locationName: stamps.locationName,
+    source: "pos",
     staffId: stamps.staffId,
-    clientId: stamps.clientId,
-    clientName: stamps.clientName,
+    clientId: null,
+    clientName: null,
     issueDate: stamps.businessDate,
     dueDate: stamps.businessDate,
     businessDate: stamps.businessDate,

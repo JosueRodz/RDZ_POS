@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/money";
 import { REFUND_REASON_CODES, isRefundReasonCode, refundBreakdown, remainingRefundableCents } from "@/lib/refunds";
 import { enqueueRefundSlip } from "@/lib/print/kitchen";
 import { pos } from "@/lib/tauri";
+import { assertLeaseActive } from "@/lib/pos/lease";
 import { useSession } from "@/store/session";
 import type { RefundReasonCode, ReversalRecord, SaleRecord } from "@/lib/types";
 
@@ -133,6 +134,7 @@ export function RefundDialog({ open, onOpenChange, reversals, preselectedSaleId,
     };
     setBusy(true);
     try {
+      await assertLeaseActive();
       await pos.createReversal(record);
       setIssued(record);
       onIssued(record, selected);

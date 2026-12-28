@@ -1,4 +1,5 @@
 import { commitSale } from "@/lib/register/commitSale";
+import { assertLeaseActive } from "@/lib/pos/lease";
 import { pos } from "@/lib/tauri";
 import type {
   CartLine,
@@ -88,6 +89,7 @@ export interface OpenTabInput {
 /** Create a new independent tab (customer check) for a table or takeout.
  * Tab ids are always `tab-{uuid}`; a table can hold many tabs at once. */
 export async function openTab(input: OpenTabInput): Promise<TabRecord> {
+  await assertLeaseActive();
   const guestName = input.guestName.trim();
   if (!guestName) throw new Error("Guest name is required");
   if (!input.session.staffId) throw new Error("no staff on session - PIN required");
@@ -192,6 +194,7 @@ export interface PayTabResult {
 /** Paying one tab freezes only that tab; other tabs on the same table stay
  * open and the table remains occupied until the last one is paid. */
 export async function payTab(input: PayTabInput): Promise<PayTabResult> {
+  await assertLeaseActive();
   const { tab, session, lines, tipCents, paymentType, rates, orderDiscount } = input;
   const staffId = session.staffId;
   if (!staffId) throw new Error("no staff on session - PIN required");
@@ -241,6 +244,7 @@ export interface MoveTabLineInput {
 
 /** Move part/all of a line to another open tab on the same table (one Rust tx). */
 export async function moveTabLine(input: MoveTabLineInput) {
+  await assertLeaseActive();
   return pos.moveTabLine(input);
 }
 
@@ -252,6 +256,7 @@ export interface MergeTabsInput {
 
 /** Fold the source tab into the destination tab (one Rust tx; source → merged). */
 export async function mergeTabs(input: MergeTabsInput) {
+  await assertLeaseActive();
   return pos.mergeTabs(input);
 }
 
@@ -290,10 +295,12 @@ export async function voidTab(
   reason: string,
   staffId: string,
 ): Promise<TabRecord> {
+  await assertLeaseActive();
   return pos.voidTab(tab.id, reason, amountCents, staffId);
 }
 
 /** Empty tabs may be discarded by any staff; no reversal is created. */
 export async function cancelTab(tab: TabRecord): Promise<TabRecord> {
+  await assertLeaseActive();
   return pos.cancelTab(tab.id);
 }

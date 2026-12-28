@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import sidebarLogoUrl from "@/assets/rdz-fork-logo.png";
 import { currentVersion } from "@/lib/updater";
+import { getLeaseState, type LeaseState } from "@/lib/pos/lease";
 
 const REAL_SIGNIN_DONE_KEY = "realSignInDone:v1";
 
@@ -194,11 +195,13 @@ export function AppShell() {
     }
   }
 
+  const locationId = session?.locationId ?? null;
+
   useEffect(() => {
     if (!companyId || devMode) return;
-    startSyncWorker(companyId);
+    startSyncWorker(companyId, locationId);
     return () => stopSyncWorker();
-  }, [companyId, devMode]);
+  }, [companyId, locationId, devMode]);
 
   useEffect(() => {
     // No-op until a printer is configured in Settings > Printing.
@@ -218,6 +221,26 @@ export function AppShell() {
       cancelled = true;
     };
   }, []);
+
+  const [leaseState, setLeaseState] = useState<LeaseState | null>(null);
+  const locale = useI18n((s) => s.locale);
+
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = () => {
+      void getLeaseState()
+        .then((s) => {
+          if (!cancelled) setLeaseState(s);
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    const id = window.setInterval(refresh, 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [session?.companyId]);
 
   const [queueOpen, setQueueOpen] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
@@ -383,6 +406,20 @@ export function AppShell() {
             )}
           </button>
         </div>
+        {leaseState && (leaseState.status === "expired" || leaseState.status === "invalid") ? (
+          <div className="shrink-0 bg-red-600 px-4 py-2 text-center text-sm font-bold text-white">
+            {t("lease.expiredBanner")}
+          </div>
+        ) : leaseState?.status === "expiring" && manager ? (
+          <div className="shrink-0 bg-amber-100 px-4 py-2 text-center text-sm font-medium text-amber-800">
+            {t("lease.expiringBanner", {
+              days: leaseState.daysLeft ?? 0,
+              date: leaseState.validUntil
+                ? new Date(leaseState.validUntil).toLocaleDateString(locale === "es" ? "es" : "en")
+                : "",
+            })}
+          </div>
+        ) : null}
         <div className="flex-1 flex flex-col overflow-hidden bg-white">
           <Outlet />
         </div>

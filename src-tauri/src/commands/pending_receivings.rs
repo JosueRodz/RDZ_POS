@@ -6,6 +6,7 @@ use crate::db::{now_ms, DbState};
 use crate::models::{PendingReceiving, PendingReceivingLine, StockMovement};
 
 use super::inventory::{inventory_payload, movement_payload, normalize_alias};
+use super::kv::kv_get_conn;
 use super::outbox::{enqueue_conn, requeue_conn};
 
 #[allow(dead_code)]
@@ -385,6 +386,8 @@ pub fn confirm_pending_receiving_conn(
         "category": category,
         "pendingReceivingId": pr.id,
         "locationId": pr.location_id,
+        "locationName": kv_get_conn(&tx, "locationName").ok().flatten().unwrap_or_else(|| pr.location_id.clone()),
+        "source": "pos",
         "createdAt": tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?,
     });
     enqueue_conn(&tx, "expenses", &expense_id, &expense_id, &expense_payload)?;

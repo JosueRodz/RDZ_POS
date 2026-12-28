@@ -39,6 +39,7 @@ import { formatMoney } from "@/lib/money";
 import { loadCategoriesWithSeed } from "@/lib/register/categories";
 import { seedDemoCatalogIfEmpty, seedDemoInventoryIfEmpty } from "@/lib/register/demoCatalog";
 import { pos } from "@/lib/tauri";
+import { assertLeaseActive } from "@/lib/pos/lease";
 import { nudgeSync } from "@/lib/sync/worker";
 import { useSettings } from "@/store/settings";
 import { useSession } from "@/store/session";
@@ -728,6 +729,9 @@ export function CatalogScreen() {
       taxAmount: 0,
       totalAmount: amountCents / 100,
       status: "paid",
+      locationId: session.locationId,
+      locationName: session.locationName ?? session.companyName ?? session.locationId,
+      source: "pos",
       notes: `From inventory count ${count.id}`,
     };
   }
@@ -740,6 +744,7 @@ export function CatalogScreen() {
     }
     const waste = expenseFor(count, "waste");
     try {
+      await assertLeaseActive();
       const res = await pos.postCountExpenses(count.id, cogs, waste);
       nudgeSync();
       toast.success(t("catalog.postedCogs", { id: res.cogsExpenseId }));

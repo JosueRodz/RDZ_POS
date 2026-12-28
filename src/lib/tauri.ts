@@ -53,6 +53,7 @@ export const pos = {
     invoke<void>("delete_staff", { id, currentStaffId }),
   purgeDevStaff: () => invoke<number>("purge_dev_staff"),
   wipeDevData: () => invoke<number>("wipe_dev_data"),
+  wipeBusinessData: () => invoke<number>("wipe_business_data"),
   hasDevData: () => invoke<boolean>("has_dev_data"),
 
   createSale: (sale: SaleRecord) => invoke<SaleRecord>("create_sale", { sale }),

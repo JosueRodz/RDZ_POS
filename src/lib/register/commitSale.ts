@@ -3,6 +3,7 @@ import { pos } from "@/lib/tauri";
 import type { CartLine, OrderDiscount, PaymentType, SaleRecord } from "@/lib/types";
 import { nudgeSync } from "@/lib/sync/worker";
 import type { Session } from "@/store/session";
+import { assertLeaseActive } from "@/lib/pos/lease";
 import { useSync } from "@/store/sync";
 
 export async function refreshSyncStatus(): Promise<void> {
@@ -31,6 +32,7 @@ export interface CommitSaleInput {
  * Firestore doc id, so retries can never double-book.
  */
 export async function commitSale(input: CommitSaleInput): Promise<SaleRecord> {
+  await assertLeaseActive();
   const { lines, tipCents, paymentType, session, rates, tabId, orderDiscount } = input;
   if (lines.length === 0) throw new Error("cannot commit an empty sale");
   if (!session.staffId) throw new Error("no staff on session — PIN required");
