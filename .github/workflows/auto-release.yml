@@ -1,0 +1,124 @@
+name: Auto release (bump on push)
+
+# Every push to main that touches app code becomes an installable update:
+# bump the version (conventional level from the pushed commits), commit the
+# bump back to main, then build + publish the signed release in THIS job
+# (GITHUB_TOKEN pushes don't trigger other workflows, so the tag-triggered
+# release.yml alone cannot be used for the bot's tag).
+# Manual v* tags still work via release.yml. Opt out per push with
+# "[skip release]" in any commit message; docs/chore-only pushes are skipped.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - ".github/**"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Decide version bump
+        id: bump
+        shell: bash
+        run: |
+          set -euo pipefail
+          BEFORE="${{ github.event.before }}"
+          if [[ "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            RANGE="HEAD~1..HEAD"
+          else
+            RANGE="$BEFORE..HEAD"
+          fi
+          SUBJECTS=$(git log --format=%s "$RANGE")
+          BODIES=$(git log --format=%B "$RANGE")
+          echo "--- pushed commits ---"; echo "$SUBJECTS"
+
+          skip() { echo "skip=true" >> "$GITHUB_OUTPUT"; echo "skip: $1"; exit 0; }
+
+          if echo "$BODIES" | grep -q "\[skip release\]"; then skip "opt-out marker"; fi
+          if echo "$SUBJECTS" | grep -Eq "^chore: bump version"; then skip "version bump commit"; fi
+          NON_DOCS=$(echo "$SUBJECTS" | grep -vEc "^(docs|chore)(\(.+\))?:" || true)
+          if [ "$NON_DOCS" -eq 0 ]; then skip "docs/chore only"; fi
+
+          LEVEL=patch
+          if echo "$SUBJECTS" | grep -Eq "^[a-z]+(\(.+\))?!:"; then LEVEL=major;
+          elif echo "$SUBJECTS" | grep -Eq "^feat(\(.+\))?:"; then LEVEL=minor; fi
+
+          NEXT=$(node -e "
+            const fs = require('fs');
+            const level = process.argv[1];
+            const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+            const tauri = read('src-tauri/tauri.conf.json');
+            const [a, b, c] = tauri.version.split('.').map(Number);
+            const next = level === 'major' ? (a + 1) + '.0.0' : level === 'minor' ? a + '.' + (b + 1) + '.0' : a + '.' + b + '.' + (c + 1);
+            const write = (f, obj) => fs.writeFileSync(f, JSON.stringify(obj, null, 2) + '\n');
+            const pkg = read('package.json'); pkg.version = next; write('package.json', pkg);
+            const lock = read('package-lock.json');
+            lock.version = next; if (lock.packages && lock.packages['']) lock.packages[''].version = next;
+            write('package-lock.json', lock);
+            tauri.version = next; write('src-tauri/tauri.conf.json', tauri);
+            const cargo = (f) => {
+              const s = fs.readFileSync(f, 'utf8');
+              const out = s.replace(/(name = \"rdz-pos\"\s+version = \")[^\"]+(\")/, '\$1' + next + '\$2');
+              if (out === s) { console.error('version line not found in ' + f); process.exit(1); }
+              fs.writeFileSync(f, out);
+            };
+            cargo('src-tauri/Cargo.toml');
+            cargo('src-tauri/Cargo.lock');
+            console.log(next);
+          " "$LEVEL")
+          echo "next=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "bump: $LEVEL -> $NEXT"
+
+      - name: Commit version bump
+        if: steps.bump.outputs.skip == 'false'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
+          git commit -m "chore: bump version to ${{ steps.bump.outputs.next }} [skip ci]"
+          git push origin HEAD:main
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.bump.outputs.skip == 'false'
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.bump.outputs.skip == 'false'
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+        if: steps.bump.outputs.skip == 'false'
+
+      - name: Build + release
+        if: steps.bump.outputs.skip == 'false'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v${{ steps.bump.outputs.next }}
+          releaseName: "RDZ POS v${{ steps.bump.outputs.next }}"
+          releaseBody: "See the release notes for changes."
+          releaseDraft: false
+          prerelease: false

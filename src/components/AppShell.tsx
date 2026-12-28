@@ -10,6 +10,7 @@ import {
   Table,
   Undo2,
   Users,
+  X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n, type DictKey } from "@/lib/i18n";
@@ -26,7 +27,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { initialsOf } from "@/lib/initials";
 import sidebarLogoUrl from "@/assets/rdz-fork-logo.png";
-import { currentVersion } from "@/lib/updater";
+import { checkForUpdate, currentVersion, relaunchApp } from "@/lib/updater";
 import { getLeaseState, type LeaseState } from "@/lib/pos/lease";
 
 const REAL_SIGNIN_DONE_KEY = "realSignInDone:v1";
@@ -215,7 +216,58 @@ export function AppShell() {
   }, []);
 
   const [leaseState, setLeaseState] = useState<LeaseState | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<Awaited<ReturnType<typeof checkForUpdate>>>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
   const locale = useI18n((s) => s.locale);
+
+  // Silent update check at launch + daily while running; a dismissed version
+  // stays dismissed until a newer one appears.
+  useEffect(() => {
+    let cancelled = false;
+    const checkNow = () => {
+      void checkForUpdate()
+        .then((found) => {
+          if (cancelled || !found) return;
+          let dismissed: string | null = null;
+          try {
+            dismissed = window.localStorage.getItem("updateDismissedVersion");
+          } catch {
+            dismissed = null;
+          }
+          if (dismissed !== found.latest) setAvailableUpdate(found);
+        })
+        .catch(() => undefined);
+    };
+    checkNow();
+    const id = window.setInterval(checkNow, 24 * 60 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, []);
+
+  async function onInstallUpdate() {
+    if (!availableUpdate || updateBusy) return;
+    setUpdateBusy(true);
+    try {
+      await availableUpdate.downloadAndInstall(() => undefined);
+      await new Promise((r) => setTimeout(r, 800));
+      await relaunchApp();
+    } catch (err) {
+      setUpdateBusy(false);
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function dismissUpdate() {
+    if (!availableUpdate) return;
+    try {
+      window.localStorage.setItem("updateDismissedVersion", availableUpdate.latest);
+    } catch {
+      /* storage unavailable — banner returns next launch */
+    }
+    setAvailableUpdate(null);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -410,6 +462,29 @@ export function AppShell() {
                 ? new Date(leaseState.validUntil).toLocaleDateString(locale === "es" ? "es" : "en")
                 : "",
             })}
+          </div>
+        ) : null}
+        {availableUpdate ? (
+          <div className="shrink-0 bg-orange-500 px-4 py-2 flex items-center justify-center gap-3 text-white">
+            <span className="text-sm font-bold">
+              {t("updates.availableBanner", { version: availableUpdate.latest })}
+            </span>
+            <Button
+              size="sm"
+              disabled={updateBusy}
+              onClick={() => void onInstallUpdate()}
+              className="h-auto bg-white px-3 py-1 rounded-lg text-xs font-bold text-orange-600 hover:bg-orange-50 disabled:opacity-60"
+            >
+              {updateBusy ? t("settings.installingRestart") : t("updates.downloadNow")}
+            </Button>
+            <button
+              type="button"
+              aria-label={t("common.close")}
+              onClick={dismissUpdate}
+              className="p-1 rounded hover:bg-white/20"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         ) : null}
         <div className="flex-1 flex flex-col overflow-hidden bg-white">
