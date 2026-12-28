@@ -496,7 +496,13 @@ pub fn reverse_pending_receiving_conn(conn: &Connection, id: &str, reversed_by: 
     // Reverse each movement: create compensating remove movement
     for line in &pr.lines {
         let stock_id = line.stock_item_id.as_deref().ok_or_else(|| "line without stock item cannot be reversed".to_string())?;
-        let (qty, unit): (f64, String) = tx.query_row("SELECT quantity, unit FROM inventory_items WHERE id = ?1", params![stock_id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|e| e.to_string())?;
+        let stock_row: Option<(f64, String)> = tx
+            .query_row("SELECT quantity, unit FROM inventory_items WHERE id = ?1", params![stock_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let (qty, unit) = stock_row.ok_or_else(|| {
+            format!("Stock item {stock_id} not found on this terminal — cannot reverse receiving")
+        })?;
         let new_qty = qty - line.converted_qty;
         tx.execute("UPDATE inventory_items SET quantity = ?1, updated_at = ?2 WHERE id = ?3", params![new_qty, now, stock_id]).map_err(|e| e.to_string())?;
         let mov_id = format!("mov-{}", uuid::Uuid::new_v4());
@@ -521,7 +527,10 @@ pub fn reverse_pending_receiving_conn(conn: &Connection, id: &str, reversed_by: 
             created_at: now_iso.clone(),
         };
         enqueue_conn(&tx, "posStockMovements", &movement.id, &movement.id, &movement_payload(&movement))?;
-        let updated = crate::commands::inventory::list_inventory_conn(&tx, false)?.into_iter().find(|i| i.id == stock_id).unwrap();
+        let updated = crate::commands::inventory::list_inventory_conn(&tx, false)?
+            .into_iter()
+            .find(|i| i.id == stock_id)
+            .ok_or_else(|| format!("Stock item {stock_id} not found after reversal update"))?;
         requeue_conn(&tx, "posInventory", &updated.id, &crate::commands::inventory::inventory_payload(&updated))?;
     }
     // Mark original as reversed by appending suffix to status? Keep confirmed but note reversal — we store reversal note in movement, and allow new corrected receiving to be submitted separately.
@@ -630,6 +639,34 @@ mod tests {
         // Rolled back: still pending, no movements written.
         let after = get_pending_receiving_conn(&conn, "pr-1").unwrap().unwrap();
         assert_eq!(after.status, "pending");
+    }
+
+    #[test]
+    fn reject_pending_marks_rejected_and_guards_status() {
+        let conn = test_conn();
+        let pr = sample_pending("pr-1", "Sysco", Some("INV-1"), None, 1000);
+        upsert_pending_receiving_conn(&conn, &pr).unwrap();
+
+        let rejected = reject_pending_receiving_conn(&conn, "pr-1", "mgr-1").unwrap();
+        assert_eq!(rejected.status, "rejected");
+        assert_eq!(rejected.confirmed_by.as_deref(), Some("mgr-1"));
+        // Second reject is a clean error, not a panic.
+        let err = reject_pending_receiving_conn(&conn, "pr-1", "mgr-1").unwrap_err();
+        assert!(err.contains("cannot reject"), "{err}");
+        // Unknown id is a clean error too.
+        assert!(reject_pending_receiving_conn(&conn, "pr-ghost", "mgr-1").is_err());
+    }
+
+    #[test]
+    fn reverse_unknown_stock_item_fails_cleanly() {
+        let conn = test_conn();
+        let mut pr = sample_pending("pr-1", "Sysco", Some("INV-1"), None, 1000);
+        pr.status = "confirmed".into();
+        pr.lines[0].stock_item_id = Some("inv-ghost".into());
+        upsert_pending_receiving_conn(&conn, &pr).unwrap();
+        let err = reverse_pending_receiving_conn(&conn, "pr-1", "mgr-1").unwrap_err();
+        assert!(err.contains("inv-ghost"), "{err}");
+        assert!(err.contains("not found on this terminal"), "{err}");
     }
 
     #[test]

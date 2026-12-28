@@ -85,7 +85,15 @@ export function PendingInbox() {
   const invById = useMemo(() => Object.fromEntries(inventory.map((i) => [i.id, i])), [inventory]);
 
   const startEdit = (pr: PendingReceiving) => {
-    setEditLines((prev) => ({ ...prev, [pr.id]: pr.lines.map((l) => ({ ...l })) }));
+    // Agent-proposed stock ids may not exist on this terminal (e.g. demo-seed
+    // ids from another inventory) — treat them as unmatched so the manager
+    // assigns a real item or creates one, instead of a dead-end blank select.
+    const sanitized = pr.lines.map((l) =>
+      l.stockItemId && !invById[l.stockItemId]
+        ? { ...l, stockItemId: null, matchFlag: "unmatched" as const }
+        : { ...l },
+    );
+    setEditLines((prev) => ({ ...prev, [pr.id]: sanitized }));
     setExpenseCategory((prev) => ({ ...prev, [pr.id]: prev[pr.id] ?? "Inventory purchases" }));
     setExpanded(pr.id);
   };
@@ -343,11 +351,11 @@ export function PendingInbox() {
                                       <option key={it.id} value={it.id}>{it.name} ({it.unit})</option>
                                     ))}
                                   </select>
-                                  {!l.stockItemId && (
+                                  {!l.stockItemId || !invById[l.stockItemId] ? (
                                     <Button size="sm" variant="ghost" className="h-6 px-1 text-[10px]" onClick={() => openCreateItem(pr, idx)}>
                                       <Plus className="w-3 h-3" /> New
                                     </Button>
-                                  )}
+                                  ) : null}
                                 </div>
                               ) : (
                                 (l.stockItemId ? invById[l.stockItemId]?.name ?? l.stockItemId : "—")
